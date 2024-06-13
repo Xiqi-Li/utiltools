@@ -1,0 +1,6 @@
+exportPattern("^[[:alpha:]]+")
+importFrom("magrittr","%>%")
+importFrom("grDevices", "dev.off", "rainbow", "svg", "tiff")
+importFrom("methods", "new")
+importFrom("stats", "as.formula", "binom.test", "cor", "dist", "mad","model.matrix", "na.omit", "p.adjust", "qexp", "rnorm","sd", "start", "var")
+importFrom("utils", "head", "read.csv", "read.table", "stack", "tail","write.csv", "write.table")
