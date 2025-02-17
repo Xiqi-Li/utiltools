@@ -1650,8 +1650,8 @@ stableCluster<-function(data,scale=c("row","column","none"),method=c("bootstrap"
 
 
 hCluster_Surv<-function(heatmap,clinics,survival_col="OverallSurvival",status_col="VitalStatus",contrasts,palette=c("blue","green","red"),...){
-  colnames(clinics)[colnames(clinics)==survival_col]<-"Survival"
-  colnames(clinics)[colnames(clinics)==status_col]<-"Status"
+  colnames(clinics)[colnames(clinics)==survival_col]<-"Survival_"
+  colnames(clinics)[colnames(clinics)==status_col]<-"Status_"
 
   clusters=ComplexHeatmap::column_order(heatmap)
   names(clusters)<-paste("Cluster_",1:length(clusters),sep="")
@@ -1662,7 +1662,7 @@ hCluster_Surv<-function(heatmap,clinics,survival_col="OverallSurvival",status_co
 
   if(missing(contrasts)){
     stopifnot("number of palette shoud be equal number of clusters"=length(palette)==length(unique(clinics[["Cluster"]])))
-    Surv<-clinics %>% survivalAnalysis::analyse_survival(dplyr::vars(Survival,Status),by=Cluster)
+    Surv<-clinics %>% survivalAnalysis::analyse_survival(dplyr::vars(Survival_,Status_),by=Cluster)
     kp<-survivalAnalysis::kaplan_meier_plot(Surv,
                           break.time.by="breakByMonthYear",
                           xlab="Survival (month)",
@@ -1675,7 +1675,7 @@ hCluster_Surv<-function(heatmap,clinics,survival_col="OverallSurvival",status_co
   } else {
     palette<-palette[match(contrasts,paste("Cluster_",1:length(unique(clinics[["Cluster"]])),sep=""))]
     clinics<-clinics[clinics[["Cluster"]] %in% contrasts,]
-    Surv<-clinics %>% survivalAnalysis::analyse_survival(dplyr::vars(Survival,Status),by=Cluster)
+    Surv<-clinics %>% survivalAnalysis::analyse_survival(dplyr::vars(Survival_,Status_),by=Cluster)
     kp<-survivalAnalysis::kaplan_meier_plot(Surv,
                           break.time.by="breakByMonthYear",
                           xlab="Survival (month)",
@@ -2438,4 +2438,35 @@ survival_related_genesetact<-function(clinics,survival_column="OverallSurvival",
     sig_cor_tests<-cor_tests[,(abs(as.numeric(cor_tests[1,]))>=cor_cutoff & as.numeric(cor_tests[2,])<=pval_cutoff)]
   }
   return(list(logrank_tests=logrank_tests,sig_logrank_tests=sig_logrank_tests,coxph_tests=coxph_tests,sig_coxph_tests=sig_coxph_tests,cor_tests=cor_tests,sig_cor_tests=sig_cor_tests))
+}
+
+#' predict_stemness
+#' predict stemness based on the transcripts (mRNAsi, see paper PMID: 29625051)
+#'
+#' @param gene_expressions data.frame. gene expressions.
+#' @param log logic. whether log2 transformation of gene expressions.
+#' @param center logic. whether centerlize gene expressions.
+#' @param stemness_weights numeric. a named stemness weights.
+#'
+#' @return numeric. a named stemness score
+#' @export
+#'
+predict_stemness<-function(gene_expressions,log=T,center=T,stemness_weights=NULL){
+  common_genes<-stats::na.omit(names(stemness_weights),rownames(gene_expressions))
+  gene_expressions<-gene_expressions[common_genes,,drop=F]
+  stemness_weights<-stemness_weights[common_genes]
+
+  if(log){gene_expressions=log2(gene_expressions+0.00001)}
+  if(center){
+    mean_gene_expressions<-apply(gene_expressions,1,mean)
+    gene_expressions<-gene_expressions-mean_gene_expressions
+  }
+
+  stemness_scores <- apply( gene_expressions, 2, function(z) {cor( z, stemness_weights, method = "sp", use = "complete.obs" )} )
+
+  ## Scale the scores to be between 0 and 1
+  stemness_scores <- stemness_scores - min(stemness_scores)
+  stemness_scores <- stemness_scores / max(stemness_scores)
+
+  return(stemness_scores)
 }

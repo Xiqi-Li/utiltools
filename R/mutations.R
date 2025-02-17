@@ -1,3 +1,44 @@
+#' get_combined_tcga_mutation_table
+#' combine tumor specific tcga mutation simplified table with pre-existing non-tumor specific tcga mutation simplified table
+#'
+#' @param tcga_tumor_abbreviation character. abbreviation for tcga tumor.
+#' @param tcga_studies data.frame. TCGA study list.
+#' @param tcga_snp_table data.frame. simplified TCGA snp frequency table.
+#' @param tcga_indel_table data.frame. simplified TCGA ins/del frequency table.
+#'
+#' @return list. contain combined simplified tcga snp/indel frequency table
+#' @export
+#'
+get_combined_tcga_mutation_table<-function(tcga_tumor_abbreviation="",tcga_studies,tcga_snp_table,tcga_indel_table){
+  stopifnot("tumor type is not in tcga tumor type list!"=tcga_tumor_abbreviation %in% tcga_studies$Study_Abbreviation)
+  tcga_project<-paste("TCGA",tcga_tumor_abbreviation,sep="-")
+  query <- TCGAbiolinks::GDCquery(
+    project = tcga_project,
+    data.category = "Simple Nucleotide Variation",
+    access = "open",
+    legacy = FALSE,
+    data.type = "Masked Somatic Mutation",
+    workflow.type = "Aliquot Ensemble Somatic Variant Merging and Masking"
+  )
+  TCGAbiolinks::GDCdownload(query)
+  mutations <- TCGAbiolinks::GDCprepare(query)
+  n_sample<-length(unique(mutations$Tumor_Sample_Barcode))
+  subset_cosmic_tcga_snps<-mutations[mutations$Variant_Type=="SNP",]
+  simplified_subset_cosmic_tcga_snps<-subset_cosmic_tcga_snps %>% dplyr::group_by(Hugo_Symbol) %>% dplyr::summarize(n_mutect=dplyr::n())
+  simplified_subset_cosmic_tcga_snps<-data.frame(gene=simplified_subset_cosmic_tcga_snps$Hugo_Symbol,n_mutect=simplified_subset_cosmic_tcga_snps$n_mutect,n_sample=n_sample)
+  combined_tcga_snp_table<-rbind(tcga_snp_table[!(tcga_snp_table$gene %in% simplified_subset_cosmic_tcga_snps$gene),],simplified_subset_cosmic_tcga_snps)
+  assertthat::are_equal(length(unique(combined_tcga_snp_table$gene)),nrow(combined_tcga_snp_table))
+
+
+  subset_cosmic_tcga_indels<-mutations[mutations$Variant_Type %in% c("INS","DEL"),]
+  simplified_subset_cosmic_tcga_indels<-subset_cosmic_tcga_indels %>% dplyr::group_by(Hugo_Symbol) %>% dplyr::summarize(n_pindel=dplyr::n())
+  simplified_subset_cosmic_tcga_indels<-data.frame(gene=simplified_subset_cosmic_tcga_indels$Hugo_Symbol,n_pindel=simplified_subset_cosmic_tcga_indels$n_pindel,n_sample=n_sample)
+  combined_tcga_indel_table<-rbind(tcga_indel_table[!(tcga_indel_table$gene %in% simplified_subset_cosmic_tcga_indels$gene),],simplified_subset_cosmic_tcga_indels)
+  assertthat::are_equal(length(unique(combined_tcga_indel_table$gene)),nrow(combined_tcga_indel_table))
+  return(list(combined_tcga_snp_table=combined_tcga_snp_table,combined_tcga_indel_table=combined_tcga_indel_table))
+}
+
+
 #' filter_mutects
 #'
 #' filter mutects using various filter sets
@@ -223,7 +264,6 @@ filter_mutects<-function(mutects, traced_columns=c("Sample_ID","gene","type","ch
     traced_names<-c(traced_names,"filter_lodt")
   }
 
-
   #combine known_cancer gene mutects
   if(treat_known_cancer_gene_specially & length(known_cancer_genes)>0){
     mutects<-rbind(mutects,known_cancer_gene_mutects)
@@ -245,7 +285,7 @@ filter_mutects<-function(mutects, traced_columns=c("Sample_ID","gene","type","ch
     mutects_for_statistic<-set_column_as_rownames(mutects_for_statistic,"gene")
     mutects_for_statistic$n_mutect_subject<-apply(mutects_for_statistic[,c("n_mutect_subject","n_sample_subject")],1,min)
     mutects_for_statistic$n_mutect<-apply(mutects_for_statistic[,c("n_mutect","n_sample")],1,min)
-    pvals<-apply(mutects_for_statistic,1,function(r){test<-stats::binom.test(r["n_mutect_subject"],r["n_sample_subject"],p=r["n_mutect"]/r["n_sample"]);return(test$p.value)})
+    pvals<-apply(mutects_for_statistic,1,function(r){test<-stats::binom.test(r["n_mutect_subject"],r["n_sample_subject"],p=r["n_mutect"]/r["n_sample"],alternative="greater");return(test$p.value)})
     adjpvals<-stats::p.adjust(pvals,method="BH")
     keep_genes<-names(adjpvals)[adjpvals>cutoff_binom_pval]
     mutects<-mutects[mutects$gene %in% keep_genes,]
@@ -615,7 +655,6 @@ filter_pindels<-function(pindels,traced_columns=c("Sample_ID","gene","type","chr
     traced_names<-c(traced_names,"combined_known_pindels")
   }
 
-
   #reapeat pindel filter
   if(repeat_pindel_filter){
     pindels_<-pindels
@@ -645,7 +684,7 @@ filter_pindels<-function(pindels,traced_columns=c("Sample_ID","gene","type","chr
     pindels_for_statistic<-pindels_for_statistic[pindels_for_statistic[["n_pindel_subject"]]<=pindels_for_statistic[["n_sample_subject"]],]
     pindels_for_statistic$n_pindel_subject<-apply(pindels_for_statistic[,c("n_pindel_subject","n_sample_subject")],1,min)
     pindels_for_statistic$n_pindel<-apply(pindels_for_statistic[,c("n_pindel","n_sample")],1,min)
-    pvals<-apply(pindels_for_statistic,1,function(r){test<-stats::binom.test(r["n_pindel_subject"],r["n_sample_subject"],p=r["n_pindel"]/r["n_sample"]);return(test$p.value)})
+    pvals<-apply(pindels_for_statistic,1,function(r){test<-stats::binom.test(r["n_pindel_subject"],r["n_sample_subject"],p=r["n_pindel"]/r["n_sample"],alternative="greater");return(test$p.value)})
     adjpvals<-stats::p.adjust(pvals)
     keep_genes<-names(adjpvals)[adjpvals>cutoff_binom_pval]
     pindels<-pindels[pindels[["gene"]] %in% keep_genes,]
@@ -660,6 +699,9 @@ filter_pindels<-function(pindels,traced_columns=c("Sample_ID","gene","type","chr
     pindels_traced[["filter_nonconsistent_pindel_statistic"]]<-pindels[,traced_columns]
     traced_names<-c(traced_names,"filter_nonconsistent_pindel_statistic")
   }
+
+
+
 
   #combine special cancer gene pindels
   if(treat_known_cancer_gene_specially & length(special_pindel_genes)>0){
@@ -836,9 +878,11 @@ convert_mutations<-function(mutations,target=c("mutsig2cv","maftools","pynbs"),m
 #' @param bg_color character.background color, default grey (#' dcdedc).
 #' @param remove_empty_sample logic. remove empty samples, default FALSE.
 #' @param remove_macromolecular_gene logic. remove macromolecular genes that detemined by macromolecular_threshold, default FALSE.
+#' @param mark_macromolecular_gene logic. mark macromolecular genes with macromolecular_mark.
 #' @param macromolecular_mark character. used to mark macromolecular gene if set remove_macromolecular_gene as FALSE, default *.
 #' @param macromolecular_threshold numeric. macromolecular threshold that determine whether macromolecular, default 10000bp.
 #' @param top_annotation HeatmapAnotation. top annotation for oncoplot, default NULL, if NULL, total alteration burden gona be used as top annotaion.
+#' @param top_anno_sample_order character. sample orders for top annotation.
 #' @param output_dir character. output plot directory.
 #' @param ... list. other params used for oncoprint.
 #'
@@ -870,9 +914,289 @@ complex_oncoplot<-function(snp_indels,
                            bg_color="#dcdedc",
                            remove_empty_sample=F,
                            remove_macromolecular_gene=F,
+                           mark_macromolecular_gene=F,
                            macromolecular_mark="*",
                            macromolecular_threshold=10000,
                            top_annotation=NULL,
+                           top_anno_sample_order=NULL,
+                           output_dir="./",
+                           ...){
+
+  f<-function(l,multi_hit) {
+    if(length(l)==1){
+      return(as.character(l))
+    } else{
+      if(multi_hit){
+        cn_term<-l[l %in% c("Amp","Gain","Loss","Del")]
+        mutation_terms<-l[!l %in% c("Amp","Gain","Loss","Del")]
+        if(length(mutation_terms)>1){
+          mutation_term="Multi_Hit"
+        } else{
+          mutation_term=mutation_terms
+        }
+        return (paste(c(mutation_term,cn_term),collapse = ";"))
+      } else{
+        return(paste(l,collapse=";"))
+      }
+    }}
+  #extract and prepare snp indel data
+  snp_indels<-snp_indels[,c(for_row,for_column,for_value,source_column)]
+  colnames(snp_indels)[1:3]<-c("Hugo_Symbol","Tumor_Sample_Barcode","Variant_Classification")
+  snp_indels[["Tumor_Sample_Barcode"]]<-factor(snp_indels[["Tumor_Sample_Barcode"]])
+  if(!cnv){
+    snp_indels<-snp_indels[! snp_indels$Variant_Classification %in% cnv_types,]
+    col=col[!names(col) %in% cnv_types]
+  }
+
+  DNA_samples<-top_anno_sample_order
+  #only mutsigcv significant gene mutation allowed for following analysis
+  snp_indels<-snp_indels[snp_indels$Variant_Classification!="Silent" & (!is.na(snp_indels$Variant_Classification)),]
+  snp_indels_o<-snp_indels
+  #prepare tumor mutation burden data
+  # make sure rownames of tmb should be consistent with colnames top_snp_indels
+  ctmb=snp_indels %>% dplyr::group_by(Tumor_Sample_Barcode,Variant_Classification) %>% dplyr::summarise(freq=dplyr::n()) %>% tidyr::pivot_wider(id_cols = "Tumor_Sample_Barcode", names_from="Variant_Classification",values_from="freq",values_fill=0)
+  ctmb<-as.data.frame(ctmb)
+  rownames(ctmb)<-ctmb[["Tumor_Sample_Barcode"]]
+  ctmb<-ctmb[,-1]
+  ctmb<-ctmb[,colnames(ctmb)!="NA"]
+  ctmb<-ctmb[DNA_samples,]
+  tmb<-ctmb[,!colnames(ctmb) %in% cnv_types]
+  #tmb<-tmb[colnames(top_snp_indels),]
+
+
+  # prepare top n snp indel data and then data for oncoprint
+  snp_indels_p<-as.data.frame(tidyr::pivot_wider(snp_indels,id_cols = "Hugo_Symbol",names_from="Tumor_Sample_Barcode",values_from="Variant_Classification",values_fn=pryr::partial(f,multi_hit = multi_hit)))
+  rownames(snp_indels_p)<-snp_indels_p[[1]]
+  snp_indels_p<-as.matrix(snp_indels_p[,-1,drop=F])
+  snp_indels_p[is.na(snp_indels_p)]<-""
+  if(!is.na(match("None",rownames(snp_indels_p)))){
+    snp_indels_p<-snp_indels_p[-(match("None",rownames(snp_indels_p))),]
+  }
+  snp_indels_p<-snp_indels_p[,DNA_samples,drop=F]
+
+  if(missing(selected_genes)){
+    selected_genes<-mutsigCV2_sig_genes[["gene"]][mutsigCV2_sig_genes[["p"]]<=mutsigCV2_sig_p_threshold]
+    macromolecular_genes<-mutsigCV2_sig_genes[["gene"]][mutsigCV2_sig_genes[["codelen"]]>=macromolecular_threshold]
+  } else{
+    remove_macromolecular_gene=F
+    mark_macromolecular_gene=F
+  }
+  snp_indels_p<-snp_indels_p[rownames(snp_indels_p) %in% selected_genes,,drop=F]
+
+  top_filter<-min(c(nrow(snp_indels_p),top_filter))
+  if(is.integer(top_filter)){
+    top_mutated_genes<-rownames(snp_indels_p)[order(rowSums(snp_indels_p!=""),decreasing = T)][1:top_filter]
+  } else{
+    top_mutated_genes<-rownames(snp_indels_p)[(rowSums(snp_indels_p!="")/ncol(snp_indels_p))>=top_filter]
+  }
+  snp_indels_p<-snp_indels_p[top_mutated_genes,]
+
+  if(remove_macromolecular_gene){snp_indels_p<-snp_indels_p[setdiff(rownames(snp_indels_p),macromolecular_genes),]}
+  if(mark_macromolecular_gene) {rownames(snp_indels_p)[rownames(snp_indels_p) %in% macromolecular_genes] <-paste(macromolecular_mark,rownames(snp_indels_p)[rownames(snp_indels_p) %in% macromolecular_genes],sep="")}
+
+
+
+  # if remove empty sample
+  if(remove_empty_sample){
+    empty_samples<-colnames(snp_indels_p)[colSums(snp_indels_p!="")==0]
+    DNA_samples_<-setdiff(DNA_samples,empty_samples)
+    anno_DNA<-anno_DNA[match(DNA_samples_,DNA_samples)]
+    tmb<-tmb[DNA_samples_,,drop=F]
+    snp_indels_p<-snp_indels_p[,DNA_samples_,drop=F]
+    sample_order<-sample_order[-match(empty_samples,sample_order)]
+  }
+
+
+  if(annotate_source){
+    source_p<-as.data.frame(tidyr::pivot_wider(snp_indels_o,id_cols = "Hugo_Symbol",names_from="Tumor_Sample_Barcode",values_from=source_column,values_fn=pryr::partial(f,multi_hit = FALSE)))
+    rownames(source_p)<-source_p[[1]]
+    source_p<-as.matrix(source_p[,-1,drop=F])
+    source_p[is.na(source_p)]<-""
+    if(!is.na(match("None",rownames(source_p)))){
+      source_p<-source_p[-(match("None",rownames(source_p))),]
+    }
+
+    if(remove_macromolecular_gene){
+      source_p<-source_p[setdiff(rownames(source_p),macromolecular_genes),]
+    }
+    if(mark_macromolecular_gene){
+      rownames(source_p)[rownames(source_p) %in% macromolecular_genes] <-paste(macromolecular_mark,rownames(source_p)[rownames(source_p) %in% macromolecular_genes],sep="")
+    }
+    source_p<-source_p[rownames(snp_indels_p),colnames(snp_indels_p)]
+  }
+
+
+
+
+
+  # if remove macromolecular genes
+  # extract macrocolecular genes
+  #hs<-org.Hs.eg.db
+  #hg19<-TxDb.Hsapiens.UCSC.hg19.knownGene
+  #cds<-transcriptLengths(hg19,with.cds_len = T)
+  #cds<-cds[(cds$cds_len!=0) & (!is.na(cds$gene_id)),]
+  #max_cds<-cds %>% dplyr::group_by(gene_id) %>% dplyr::summarise(max_cds_len=max(cds_len)) %>% arrange(desc(max_cds_len))
+  #macromolecular_genes<-max_cds$gene_id[max_cds$max_cds_len>=macromolecular_theshold]
+  #macromolecular_genes<-AnnotationDbi::select(hs,keys=macromolecular_genes,columns=c("ENTREZID", "SYMBOL"),keytype = "ENTREZID")$SYMBOL
+
+  #if col is na
+  if(missing(col)){
+    palette19<-c("#800000","#9A6324","#808000","#469990","#000075","#e6194B","#f58231","#ffe119","#bfef45","#3cb44b","#42d4f4","#4363d8","#911eb4","#f032e6","#fabed4","#ffd8b1","#fffac8","#aaffc3","#dcbeff")
+    col<-sample(palette19,ncol(ctmb),replace = F)
+    names(col)<-colnames(ctmb)
+  } else{
+    col<-col[colnames(ctmb)]
+  }
+  tmb_col=col[!names(col) %in% cnv_types]
+
+  testit::assert("row names of tmb should be same as col names of snp_indels_p ", all(rownames(ctmb)==colnames(snp_indels_p)))
+  testit::assert("names of color should be same as col names as tmb",all(names(col)==colnames(ctmb)))
+
+  # plot heatmap annotation of tmb
+
+  tmb_anno<-ComplexHeatmap::HeatmapAnnotation(tmb=ComplexHeatmap::anno_barplot(tmb,gp=grid::gpar(fill=tmb_col,col=tmb_col),border=F,bar_width = 0.85,height=grid::unit(4,"cm")),annotation_name_side="left")
+  #plot oncoplot
+  if(multi_hit){
+    col=c(col,"Multi_Hit"=multi_hit_col)
+  }
+  if(cnv){multi_hit=F}
+  onco_p<-ComplexHeatmap::oncoPrint(snp_indels_p,
+                                    alter_fun=function(x,y,w,h,v){
+                                      if(multi_hit){
+                                        grid::grid.rect(x,y,w*0.9,h*0.9,gp=grid::gpar(fill=bg_color,col=NA))
+                                        for(variant_c in names(v)){
+                                          if(v[variant_c]){
+                                            grid::grid.rect(x, y, w*0.9, h*0.9,gp = grid::gpar(fill = col[variant_c],col=NA))
+                                          }
+                                        }
+                                      } else{
+                                        if(cnv){
+                                          mutation_v<-v[! names(v) %in% cnv_types ]
+                                          cnv_v<-v[names(v) %in% cnv_types]
+                                        } else{
+                                          mutation_v<-v
+                                        }
+                                        cell_height=grid::unit(1/nrow(snp_indels_p),"npc")
+                                        cell_bar_margin=0.05*cell_height
+                                        stacks_in_cell=ifelse(sum(mutation_v)==0,1,sum(mutation_v))
+                                        y_=y-cell_height*0.5+cell_bar_margin+grid::unit(1/nrow(snp_indels_p)/stacks_in_cell*0.9/2,"npc")
+                                        grid::grid.rect(x,y,w*0.9,h*0.9,gp=grid::gpar(fill=bg_color,col=NA))
+                                        for(variant_c in names(mutation_v)){
+                                          if(mutation_v[variant_c]){
+                                            grid::grid.rect(x, y_, w*0.9, h*0.9*(1/stacks_in_cell),gp = grid::gpar(fill = col[variant_c], col = NA))
+                                            y_=y_+h*0.9*(1/stacks_in_cell)
+                                          }
+                                        }
+                                        if(cnv){
+                                          for(cnv_c in names(cnv_v)){
+                                            if(cnv_v[cnv_c]){
+                                              grid::grid.rect(x, y, w*0.75, h*0.9,gp = grid::gpar(fill = NA, col = col[cnv_c],lwd=3))
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    top_annotation = c(tmb_anno,top_annotation),
+                                    pct_side = "right",
+                                    row_names_side = "left",
+                                    col=col,
+                                    show_column_names = T,
+                                    column_order=sample_order,...)
+  method_lgd = ComplexHeatmap::Legend(labels = "MDL", title = "Support", type = "points", pch = 8, legend_gp = grid::gpar(col = "black"), background = bg_color)
+  grDevices::svg(file.path(output_dir,"complex_oncoplot.svg"),width=8,height=12)
+  ComplexHeatmap::draw(onco_p,annotation_legend_list=list(method_lgd))
+  if(annotate_source){
+    snp_indels_p_<-snp_indels_p[ComplexHeatmap::row_order(onco_p),ComplexHeatmap::column_order(onco_p)]
+    source_p<-source_p[ComplexHeatmap::row_order(onco_p),ComplexHeatmap::column_order(onco_p)]
+    heatmap_oncoprint_body<-gsub("heatmap_","",ComplexHeatmap::list_components()[grepl("heatmap_oncoPrint",ComplexHeatmap::list_components())])
+    x_step=1/ncol(source_p)
+    x_start=1/ncol(source_p)/2
+    y_step=1/nrow(source_p)
+    y_start=1/nrow(source_p)/2
+
+    for(i in 1:nrow(source_p)){
+      for(j in 1:ncol(source_p)){
+        #if(top_source[i,j]==names(source_label)){
+        #  ComplexHeatmap::decorate_heatmap_body(heatmap_oncoprint_body,grid::grid.rect(x_start+(j-1)*x_step,1-y_start-(i-1)*y_step,x_step*0.9,y_step*0.9,gp=grid::gpar(fill=bg_color,col=col[top_snp_indels_[i,j]],lwd=2)))
+        #}
+        if(all(grepl("MDL",unlist(strsplit(source_p[i,j],";"))))){
+          ComplexHeatmap::decorate_heatmap_body(heatmap_oncoprint_body,grid::grid.rect(x_start+(j-1)*x_step,1-y_start-(i-1)*y_step,x_step*0.9,y_step*0.9,gp=grid::gpar(fill=bg_color,col=col[snp_indels_p_[i,j]],lwd=2)))
+        }
+        if(grepl(names(source_label),source_p[i,j])){
+          ComplexHeatmap::decorate_heatmap_body(heatmap_oncoprint_body,grid::grid.text(source_label,x=x_start+(j-1)*x_step,y=1-y_start*1.3-(i-1)*y_step))
+        }
+      }
+    }
+  }
+  grDevices::dev.off()
+  return(snp_indels_p)
+}
+
+#' complex_oncoplot_o
+#' oncoplot of mutation and cnv
+#'
+#' @param snp_indels data.frame. longer_style snp and indels (only nonSilent), and also cnv data, should be provided without default, column of sample id should be factor.
+#' @param for_row character. col used for row names of oncoplot data,default value: Hugo_Symbol.
+#' @param for_column character. col used for column names of oncoplot data,default value: Tumor_Sample_Barcode.
+#' @param for_value character. col used for value of oncoplot data,default value: Variant_Classification.
+#' @param cnv logic. include cnv into the oncoplot,default TRUE.
+#' @param cnv_types character vector. if cnv is TRUE, what kinds of alteration would be regarded as cnv
+#' @param annotate_source logic. hether to mark mutation source.
+#' @param source_column character. column for source.
+#' @param source_label character. label for source.
+#' @param sample_order character. sample order.
+#' @param selected_genes character. selected genes that will be shown.
+#' @param gene_order character. gene order.
+#' @param mutsigCV2_sig_genes data.frame. significant genes from mutsig2CV.
+#' @param mutsigCV2_sig_p_threshold numeric. threshold used to filter significant driver genes.
+#' @param multi_hit logic. combine various mutation and cnv as multi_hit, default FALSE.
+#' @param multi_hit_col character. color for multi_hit, default black.
+#' @param top_filter numeric. number of top frequent genes would be plotted,default 20.
+#' @param col character.color pallete for oncoplot, default NA that oncoplot will use its pallete.
+#' @param bg_color character.background color, default grey (#' dcdedc).
+#' @param remove_empty_sample logic. remove empty samples, default FALSE.
+#' @param remove_macromolecular_gene logic. remove macromolecular genes that detemined by macromolecular_threshold, default FALSE.
+#' @param mark_macromolecular_gene logic. mark macromolecular genes with macromolecular_mark.
+#' @param macromolecular_mark character. used to mark macromolecular gene if set remove_macromolecular_gene as FALSE, default *.
+#' @param macromolecular_threshold numeric. macromolecular threshold that determine whether macromolecular, default 10000bp.
+#' @param top_annotation HeatmapAnotation. top annotation for oncoplot, default NULL, if NULL, total alteration burden gona be used as top annotaion.
+#' @param top_anno_sample_order character. sample orders for top annotation.
+#' @param output_dir character. output plot directory.
+#' @param ... list. other params used for oncoprint.
+#'
+#' @return data.frame. mutations.
+#' @export
+#'
+
+
+
+
+complex_oncoplot_o<-function(snp_indels,
+                           for_row="Hugo_Symbol",
+                           for_column="Tumor_Sample_Barcode",
+                           for_value="Variant_Classification",
+                           cnv=TRUE,
+                           cnv_types=c("Amplification","Deletion"),
+                           annotate_source=F,
+                           source_column="Source",
+                           source_label=c("MDL"="*"),
+                           sample_order=NULL,
+                           selected_genes,
+                           gene_order,
+                           mutsigCV2_sig_genes=NA,
+                           mutsigCV2_sig_p_threshold=0.05,
+                           multi_hit=FALSE,
+                           multi_hit_col="black",
+                           top_filter=20L,
+                           col,
+                           bg_color="#dcdedc",
+                           remove_empty_sample=F,
+                           remove_macromolecular_gene=F,
+                           mark_macromolecular_gene=F,
+                           macromolecular_mark="*",
+                           macromolecular_threshold=10000,
+                           top_annotation=NULL,
+                           top_anno_sample_order=NULL,
                            output_dir="./",
                            ...){
 
@@ -885,27 +1209,32 @@ complex_oncoplot<-function(snp_indels,
       } else{
         return(paste(l,collapse=";"))
       }
-
     }}
-
+  DNA_samples<-top_anno_sample_order
   #only mutsigcv significant gene mutation allowed for following analysis
-  snp_indels<-snp_indels[snp_indels$Variant_Classification!="Silent",]
-  snp_indels_o=snp_indels
-  snp_indels<-snp_indels[snp_indels[[for_row]] %in% mutsigCV2_sig_genes[["gene"]][mutsigCV2_sig_genes[["p"]]<=mutsigCV2_sig_p_threshold],]
+  snp_indels<-snp_indels[snp_indels$Variant_Classification!="Silent" & (!is.na(snp_indels$Variant_Classification)),]
+  snp_indels_o<-snp_indels
+  #prepare tumor mutation burden data
+  # make sure rownames of tmb should be consistent with colnames top_snp_indels
+
+  tmb=snp_indels %>% dplyr::group_by(Tumor_Sample_Barcode,Variant_Classification) %>% dplyr::summarise(freq=dplyr::n()) %>% tidyr::pivot_wider(id_cols = "Tumor_Sample_Barcode", names_from="Variant_Classification",values_from="freq",values_fill=0)
+  tmb<-as.data.frame(tmb)
+  rownames(tmb)<-tmb[["Tumor_Sample_Barcode"]]
+  tmb<-tmb[,-1]
+  tmb<-tmb[,colnames(tmb)!="NA"]
+  tmb<-tmb[DNA_samples,]
+  #tmb<-tmb[colnames(top_snp_indels),]
 
   #extract and prepare snp indel data
   snp_indels<-snp_indels[,c(for_row,for_column,for_value)]
   colnames(snp_indels)<-c("Hugo_Symbol","Tumor_Sample_Barcode","Variant_Classification")
   snp_indels[["Tumor_Sample_Barcode"]]<-factor(snp_indels[["Tumor_Sample_Barcode"]])
-
-
   if(!cnv){
     snp_indels<-snp_indels[! snp_indels$Variant_Classification %in% cnv_types,]
     col=col[!names(col) %in% cnv_types]
   }
 
   # prepare top n snp indel data and then data for oncoprint
-
   snp_indels_p<-as.data.frame(tidyr::pivot_wider(snp_indels,id_cols = "Hugo_Symbol",names_from="Tumor_Sample_Barcode",values_from="Variant_Classification",values_fn=pryr::partial(f,multi_hit = multi_hit)))
   rownames(snp_indels_p)<-snp_indels_p[[1]]
   snp_indels_p<-as.matrix(snp_indels_p[,-1,drop=F])
@@ -913,7 +1242,41 @@ complex_oncoplot<-function(snp_indels,
   if(!is.na(match("None",rownames(snp_indels_p)))){
     snp_indels_p<-snp_indels_p[-(match("None",rownames(snp_indels_p))),]
   }
-  snp_indels_p<-snp_indels_p[,levels(snp_indels$Tumor_Sample_Barcode)]
+  snp_indels_p<-snp_indels_p[,DNA_samples,drop=F]
+
+  if(missing(selected_genes)){
+    selected_genes<-mutsigCV2_sig_genes[["gene"]][mutsigCV2_sig_genes[["p"]]<=mutsigCV2_sig_p_threshold]
+    macromolecular_genes<-mutsigCV2_sig_genes[["gene"]][mutsigCV2_sig_genes[["codelen"]]>=macromolecular_threshold]
+  } else{
+    remove_macromolecular_gene=F
+    mark_macromolecular_gene=F
+  }
+  snp_indels_p<-snp_indels_p[rownames(snp_indels_p) %in% selected_genes,,drop=F]
+
+  top_filter<-min(c(nrow(snp_indels_p),top_filter))
+  if(is.integer(top_filter)){
+    top_mutated_genes<-rownames(snp_indels_p)[order(rowSums(snp_indels_p!=""),decreasing = T)][1:top_filter]
+  } else{
+    top_mutated_genes<-rownames(snp_indels_p)[(rowSums(snp_indels_p!="")/ncol(snp_indels_p))>=top_filter]
+  }
+  snp_indels_p<-snp_indels_p[top_mutated_genes,]
+
+  if(remove_macromolecular_gene){snp_indels_p<-snp_indels_p[setdiff(rownames(snp_indels_p),macromolecular_genes),]}
+  if(mark_macromolecular_gene) {rownames(snp_indels_p)[rownames(snp_indels_p) %in% macromolecular_genes] <-paste(macromolecular_mark,rownames(snp_indels_p)[rownames(snp_indels_p) %in% macromolecular_genes],sep="")}
+
+
+
+  # if remove empty sample
+  if(remove_empty_sample){
+    empty_samples<-colnames(snp_indels_p)[colSums(snp_indels_p!="")==0]
+    DNA_samples_<-setdiff(DNA_samples,empty_samples)
+    anno_DNA<-anno_DNA[match(DNA_samples_,DNA_samples)]
+    tmb<-tmb[DNA_samples_,,drop=F]
+    snp_indels_p<-snp_indels_p[,DNA_samples_,drop=F]
+    sample_order<-sample_order[-match(empty_samples,sample_order)]
+  }
+
+
   if(annotate_source){
     source_p<-as.data.frame(tidyr::pivot_wider(snp_indels_o,id_cols = "Hugo_Symbol",names_from="Tumor_Sample_Barcode",values_from=source_column,values_fn=pryr::partial(f,multi_hit = FALSE)))
     rownames(source_p)<-source_p[[1]]
@@ -922,40 +1285,19 @@ complex_oncoplot<-function(snp_indels,
     if(!is.na(match("None",rownames(source_p)))){
       source_p<-source_p[-(match("None",rownames(source_p))),]
     }
-    source_p<-source_p[,levels(snp_indels$Tumor_Sample_Barcode)]
+
+    if(remove_macromolecular_gene){
+      source_p<-source_p[setdiff(rownames(source_p),macromolecular_genes),]
+    }
+    if(mark_macromolecular_gene){
+      rownames(source_p)[rownames(source_p) %in% macromolecular_genes] <-paste(macromolecular_mark,rownames(source_p)[rownames(source_p) %in% macromolecular_genes],sep="")
+    }
+    source_p<-source_p[rownames(snp_indels_p),colnames(snp_indels_p)]
   }
 
 
 
-  if(!missing(selected_genes)){
-    snp_indels_p<-snp_indels_p[rownames(snp_indels_p) %in% selected_genes,]
-    #top_snp_indels<-top_snp_indels[rownames(top_snp_indels) %in% selected_genes,]
-  }
-  top_filter<-min(c(nrow(snp_indels_p),top_filter))
-  if(is.integer(top_filter)){
-    top_mutated_genes<-rownames(snp_indels_p)[order(rowSums(snp_indels_p!=""),decreasing = T)][1:top_filter]
-  } else{
-    top_mutated_genes<-rownames(snp_indels_p)[(rowSums(snp_indels_p!="")/ncol(snp_indels_p))>=top_filter]
-  }
-  top_snp_indels<-snp_indels_p[top_mutated_genes,]
 
-  #prepare tumor mutation burden data
-  # make sure rownames of tmb should be consistent with colnames top_snp_indels
-  tmb=snp_indels_o %>% dplyr::group_by(Tumor_Sample_Barcode,Variant_Classification) %>% dplyr::summarise(freq=dplyr::n()) %>% tidyr::pivot_wider(id_cols = "Tumor_Sample_Barcode", names_from="Variant_Classification",values_from="freq",values_fill=0)
-  tmb<-as.data.frame(tmb)
-  rownames(tmb)<-tmb[["Tumor_Sample_Barcode"]]
-  tmb<-tmb[,-1]
-  tmb<-tmb[,colnames(tmb)!="NA"]
-  #tmb<-tmb[colnames(top_snp_indels),]
-
-
-
-  # if remove empty sample
-  if(remove_empty_sample){
-    empty_samples<-colnames(top_snp_indels)[colSums(top_snp_indels!="")==0]
-    top_snp_indels<-top_snp_indels[,-match(empty_samples,colnames(top_snp_indels))]
-    tmb<-tmb[-match(empty_samples,rownames(tmb)),]
-  }
 
   # if remove macromolecular genes
   # extract macrocolecular genes
@@ -966,15 +1308,7 @@ complex_oncoplot<-function(snp_indels,
   #max_cds<-cds %>% dplyr::group_by(gene_id) %>% dplyr::summarise(max_cds_len=max(cds_len)) %>% arrange(desc(max_cds_len))
   #macromolecular_genes<-max_cds$gene_id[max_cds$max_cds_len>=macromolecular_theshold]
   #macromolecular_genes<-AnnotationDbi::select(hs,keys=macromolecular_genes,columns=c("ENTREZID", "SYMBOL"),keytype = "ENTREZID")$SYMBOL
-  macromolecular_genes<-mutsigCV2_sig_genes[["gene"]][mutsigCV2_sig_genes[["codelen"]]>=macromolecular_threshold]
-  if(remove_macromolecular_gene){
-    top_snp_indels<-top_snp_indels[setdiff(rownames(top_snp_indels),macromolecular_genes),]
-  } else {
-    rownames(top_snp_indels)[rownames(top_snp_indels) %in% macromolecular_genes] <-paste(macromolecular_mark,rownames(top_snp_indels)[rownames(top_snp_indels) %in% macromolecular_genes],sep="")
-  }
-  if(annotate_source){
-    top_source<-source_p[rownames(top_snp_indels),colnames(top_snp_indels)]
-  }
+
   #if col is na
   if(missing(col)){
     palette19<-c("#800000","#9A6324","#808000","#469990","#000075","#e6194B","#f58231","#ffe119","#bfef45","#3cb44b","#42d4f4","#4363d8","#911eb4","#f032e6","#fabed4","#ffd8b1","#fffac8","#aaffc3","#dcbeff")
@@ -983,9 +1317,8 @@ complex_oncoplot<-function(snp_indels,
   } else{
     col<-col[colnames(tmb)]
   }
-  #tmb<-tmb[,c("Missense_Mutation","Nonsense_Mutation","Splice_Site","Frame_Shift_Ins","Frame_Shift_Del","In_Frame_Ins","In_Frame_Del")]
 
-  testit::assert("row names of tmb should be same as col names of top_snp_indels ", all(rownames(tmb)==colnames(top_snp_indels)))
+  testit::assert("row names of tmb should be same as col names of snp_indels_p ", all(rownames(tmb)==colnames(snp_indels_p)))
   testit::assert("names of color should be same as col names as tmb",all(names(col)==colnames(tmb)))
 
   # plot heatmap annotation of tmb
@@ -995,78 +1328,79 @@ complex_oncoplot<-function(snp_indels,
   if(multi_hit){
     col=c(col,"Multi_Hit"=multi_hit_col)
   }
-  #browser()
-  onco_p<-ComplexHeatmap::oncoPrint(top_snp_indels,
-                    alter_fun=function(x,y,w,h,v){
-                      if(multi_hit){
-                        grid::grid.rect(x,y,w*0.9,h*0.9,gp=grid::gpar(fill=bg_color,col=NA))
-                        for(variant_c in names(v)){
-                          if(v[variant_c]){
-                            grid::grid.rect(x, y, w*0.9, h*0.9,gp = grid::gpar(fill = col[variant_c],col=NA))
-                          }
-                        }
-                      } else{
-                        if(cnv){
-                          mutation_v<-v[! names(v) %in% cnv_types ]
-                          cnv_v<-v[names(v) %in% cnv_types]
-                        } else{
-                          mutation_v<-v
-                        }
-                        cell_height=grid::unit(1/nrow(top_snp_indels),"npc")
-                        cell_bar_margin=0.05*cell_height
-                        stacks_in_cell=ifelse(sum(mutation_v)==0,1,sum(mutation_v))
-                        y_=y-cell_height*0.5+cell_bar_margin+grid::unit(1/nrow(top_snp_indels)/stacks_in_cell*0.9/2,"npc")
-                        grid::grid.rect(x,y,w*0.9,h*0.9,gp=grid::gpar(fill=bg_color,col=NA))
-                        for(variant_c in names(mutation_v)){
-                          if(mutation_v[variant_c]){
-                            grid::grid.rect(x, y_, w*0.9, h*0.9*(1/stacks_in_cell),gp = grid::gpar(fill = col[variant_c], col = NA))
-                            y_=y_+h*0.9*(1/stacks_in_cell)
-                          }
-                        }
-                        if(cnv){
-                          for(cnv_c in names(cnv_v)){
-                            if(cnv_v[cnv_c]){
-                              grid::grid.rect(x, y, w*0.5, h*0.9,gp = grid::gpar(fill = col[cnv_c], col = NA))
-                            }
-                          }
-                        }
-                      }
-                    },
-                    top_annotation = c(tmb_anno,top_annotation),
-                    pct_side = "right",
-                    row_names_side = "left",
-                    col=col,
-                    show_column_names = T,
-                    column_order=sample_order,...)
+
+  onco_p<-ComplexHeatmap::oncoPrint(snp_indels_p,
+                                    alter_fun=function(x,y,w,h,v){
+                                      if(multi_hit){
+                                        grid::grid.rect(x,y,w*0.9,h*0.9,gp=grid::gpar(fill=bg_color,col=NA))
+                                        for(variant_c in names(v)){
+                                          if(v[variant_c]){
+                                            grid::grid.rect(x, y, w*0.9, h*0.9,gp = grid::gpar(fill = col[variant_c],col=NA))
+                                          }
+                                        }
+                                      } else{
+                                        if(cnv){
+                                          mutation_v<-v[! names(v) %in% cnv_types ]
+                                          cnv_v<-v[names(v) %in% cnv_types]
+                                        } else{
+                                          mutation_v<-v
+                                        }
+                                        cell_height=grid::unit(1/nrow(snp_indels_p),"npc")
+                                        cell_bar_margin=0.05*cell_height
+                                        stacks_in_cell=ifelse(sum(mutation_v)==0,1,sum(mutation_v))
+                                        y_=y-cell_height*0.5+cell_bar_margin+grid::unit(1/nrow(snp_indels_p)/stacks_in_cell*0.9/2,"npc")
+                                        grid::grid.rect(x,y,w*0.9,h*0.9,gp=grid::gpar(fill=bg_color,col=NA))
+                                        for(variant_c in names(mutation_v)){
+                                          if(mutation_v[variant_c]){
+                                            grid::grid.rect(x, y_, w*0.9, h*0.9*(1/stacks_in_cell),gp = grid::gpar(fill = col[variant_c], col = NA))
+                                            y_=y_+h*0.9*(1/stacks_in_cell)
+                                          }
+                                        }
+                                        if(cnv){
+                                          for(cnv_c in names(cnv_v)){
+                                            if(cnv_v[cnv_c]){
+                                              grid::grid.rect(x, y, w*0.5, h*0.9,gp = grid::gpar(fill = col[cnv_c], col = NA))
+                                            }
+                                          }
+                                        }
+                                      }
+                                    },
+                                    top_annotation = c(tmb_anno,top_annotation),
+                                    pct_side = "right",
+                                    row_names_side = "left",
+                                    col=col,
+                                    show_column_names = T,
+                                    column_order=sample_order,...)
   method_lgd = ComplexHeatmap::Legend(labels = "MDL", title = "Support", type = "points", pch = 8, legend_gp = grid::gpar(col = "black"), background = bg_color)
   grDevices::svg(file.path(output_dir,"complex_oncoplot.svg"),width=8,height=12)
   ComplexHeatmap::draw(onco_p,annotation_legend_list=list(method_lgd))
   if(annotate_source){
-    top_snp_indels_<-top_snp_indels[ComplexHeatmap::row_order(onco_p),ComplexHeatmap::column_order(onco_p)]
-    top_source<-top_source[ComplexHeatmap::row_order(onco_p),ComplexHeatmap::column_order(onco_p)]
+    snp_indels_p_<-snp_indels_p[ComplexHeatmap::row_order(onco_p),ComplexHeatmap::column_order(onco_p)]
+    source_p<-source_p[ComplexHeatmap::row_order(onco_p),ComplexHeatmap::column_order(onco_p)]
     heatmap_oncoprint_body<-gsub("heatmap_","",ComplexHeatmap::list_components()[grepl("heatmap_oncoPrint",ComplexHeatmap::list_components())])
-    x_step=1/ncol(top_source)
-    x_start=1/ncol(top_source)/2
-    y_step=1/nrow(top_source)
-    y_start=1/nrow(top_source)/2
+    x_step=1/ncol(source_p)
+    x_start=1/ncol(source_p)/2
+    y_step=1/nrow(source_p)
+    y_start=1/nrow(source_p)/2
 
-    for(i in 1:nrow(top_source)){
-      for(j in 1:ncol(top_source)){
+    for(i in 1:nrow(source_p)){
+      for(j in 1:ncol(source_p)){
         #if(top_source[i,j]==names(source_label)){
         #  ComplexHeatmap::decorate_heatmap_body(heatmap_oncoprint_body,grid::grid.rect(x_start+(j-1)*x_step,1-y_start-(i-1)*y_step,x_step*0.9,y_step*0.9,gp=grid::gpar(fill=bg_color,col=col[top_snp_indels_[i,j]],lwd=2)))
         #}
-        if(all(grepl("MDL",unlist(strsplit(top_source[i,j],";"))))){
-          ComplexHeatmap::decorate_heatmap_body(heatmap_oncoprint_body,grid::grid.rect(x_start+(j-1)*x_step,1-y_start-(i-1)*y_step,x_step*0.9,y_step*0.9,gp=grid::gpar(fill=bg_color,col=col[top_snp_indels_[i,j]],lwd=2)))
+        if(all(grepl("MDL",unlist(strsplit(source_p[i,j],";"))))){
+          ComplexHeatmap::decorate_heatmap_body(heatmap_oncoprint_body,grid::grid.rect(x_start+(j-1)*x_step,1-y_start-(i-1)*y_step,x_step*0.9,y_step*0.9,gp=grid::gpar(fill=bg_color,col=col[snp_indels_p_[i,j]],lwd=2)))
         }
-        if(grepl(names(source_label),top_source[i,j])){
+        if(grepl(names(source_label),source_p[i,j])){
           ComplexHeatmap::decorate_heatmap_body(heatmap_oncoprint_body,grid::grid.text(source_label,x=x_start+(j-1)*x_step,y=1-y_start*1.3-(i-1)*y_step))
         }
       }
     }
   }
   grDevices::dev.off()
-  return(top_snp_indels)
+  return(snp_indels_p)
 }
+
 
 #' annotate_genomic_mutations_with_panel_info
 #'
@@ -1130,33 +1464,34 @@ annotate_genomic_mutations_with_panel_info<-function(genomic_mutations,mutation_
 #' @param mdl_mutations data.frame. mdl mutation data.frame.
 #' @param mdl_mutation_patient_id_col character. mdl mutation column for patient id
 #' @param mdl_mutation_collect_time_col character. mdl mutation column for collect time
+#' @param mdl_mutation_collect_date_format character. mdl mutation collect time column date format.
 #' @param timepoint_info data.frame. mdl sample timepoint information
-#' @param ti_patient_id_col character. mdl sample timepoint information column for patient id
-#' @param ti_timepoint_col character. mdl sample timepoint information column for timepoint
-#' @param ti_collect_time_col character. mdl sample timepoint information column for collect time.
+#' @param timepoint_info_patient_id_col character. mdl sample timepoint information column for patient id
+#' @param timepoint_info_timepoint_col character. mdl sample timepoint information column for timepoint
+#' @param timepoint_info_collect_time_col character. mdl sample timepoint information column for collect time.
+#' @param timepoint_info_collect_date_format character. time format for timepoint info collect time.
 #'
 #' @return data.frame. timepoint annotated mdl mutations
 #' @export
 #'
-annotate_mdl_mutations_with_timepoints<-function(mdl_mutations,mdl_mutation_patient_id_col="Patient_ID",mdl_mutation_collect_time_col,timepoint_info,ti_patient_id_col="Patient_ID",ti_timepoint_col,ti_collect_time_col){
+
+annotate_mdl_mutations_with_timepoints<-function(mdl_mutations,mdl_mutation_patient_id_col="Patient_ID",mdl_mutation_collect_time_col,mdl_mutation_collect_date_format="%Y-%m-%d",timepoint_info,timepoint_info_patient_id_col="Patient_ID",timepoint_info_timepoint_col,timepoint_info_collect_time_col,timepoint_info_collect_date_format="%m/%d/%Y"){
   stopifnot("Patient ID not found in mutations"=(mdl_mutation_patient_id_col %in% colnames(mdl_mutations)))
-  stopifnot("sample info contains no collect date"=(!any(is.na(timepoint_info[[ti_collect_time_col]]))))
+  stopifnot("sample info contains no collect date"=(!any(is.na(timepoint_info[[timepoint_info_collect_time_col]]))))
   if(!c("Timepoint") %in% colnames(mdl_mutations)){mdl_mutations[["Timepoint"]]=""}
   if(!c("Comment_Timepoint") %in% colnames(mdl_mutations)){mdl_mutations[["Comment_Timepoint"]]=paste(mdl_mutation_collect_time_col,mdl_mutations[[mdl_mutation_collect_time_col]],sep=":")}
-
   results<-lapply(unique(mdl_mutations[[mdl_mutation_patient_id_col]]),function(patient){
     print(patient)
     patient_mutations<-mdl_mutations[mdl_mutations[[mdl_mutation_patient_id_col]]==patient,,drop=F]
-    if(patient %in% timepoint_info[[ti_patient_id_col]]) {
-      collect_time=timepoint_info[timepoint_info[[ti_patient_id_col]]==patient,c(ti_timepoint_col,ti_collect_time_col),drop=F]
-      collect_time[[ti_timepoint_col]][is.na(collect_time[[ti_timepoint_col]])]<-"Unknown"
+    if(patient %in% timepoint_info[[timepoint_info_patient_id_col]]) {
+      collect_time=timepoint_info[timepoint_info[[timepoint_info_patient_id_col]]==patient,c(timepoint_info_timepoint_col,timepoint_info_collect_time_col),drop=F]
+      collect_time[[timepoint_info_timepoint_col]][is.na(collect_time[[timepoint_info_timepoint_col]])]<-"Unknown"
       collect_time<-collect_time[!duplicated(collect_time),,drop=F]
-      collect_time_<-collect_time[[ti_collect_time_col]]
-      names(collect_time_)<-collect_time[[ti_timepoint_col]]
+      collect_time_<-collect_time[[timepoint_info_collect_time_col]]
+      names(collect_time_)<-collect_time[[timepoint_info_timepoint_col]]
       collect_time_<-collect_time_[order(names(collect_time_))]
       collect_time_<-gsub(" [AP]M.*","",collect_time_,perl=T)
-
-      patient_mutations$Timepoint<-names(collect_time_)[apply(abs(outer(as.Date(collect_time_,format="%b %d, %Y %I:%M:%S"),as.Date(gsub(" [AP]M.*","",patient_mutations[[mdl_mutation_collect_time_col]],perl=T),format="%b %d, %Y %I:%M:%S"),FUN="-")),2,which.min)]
+      patient_mutations$Timepoint<-names(collect_time_)[apply(abs(outer(as.Date(collect_time_,format=timepoint_info_collect_date_format),as.Date(gsub(" [AP]M.*","",patient_mutations[[mdl_mutation_collect_time_col]],perl=T),format=mdl_mutation_collect_date_format),FUN="-")),2,which.min)]
       patient_mutations$Comment_Timepoint<-paste(patient_mutations$Comment_Timepoint,paste(paste(names(collect_time_),unname(collect_time_),sep=":"),collapse = ";"),sep=" | ")
     } else {
       patient_mutations$Comment_Timepoint<-paste(patient_mutations$Comment_Timepoint,paste(patient,"not listed in DNA sample info maybe not yet sequenced!",sep=":"),sep=" | ")
@@ -1179,6 +1514,7 @@ annotate_mdl_mutations_with_timepoints<-function(mdl_mutations,mdl_mutation_pati
   mdl_mutations$Comment_Timepoint<-Comment_Timepoint
   return(mdl_mutations)
 }
+
 
 #' annotate_mdl_mutations_with_mutationdb
 #'
@@ -1263,10 +1599,12 @@ get_min_multihit_distance<-function(codons){
 #' @param mdl_patient_id_col character. mdl sample information column for patient id.
 #' @param mdl_timepoint_col character. mdl sample information column for timepoint.
 #' @param mdl_sample_collect_time_col character. mdl sample information column for collect time.
+#' @param mdl_sample_collect_date_format character. timepoint information collect time column date format.
 #' @param mdl_mutations data.frame. mdl mutations.
 #' @param mdl_mutation_sample_id_col character. mdl mutation column for sample id.
 #' @param mdl_mutation_patient_id_col character. mdl mutation column for patient id.
 #' @param mdl_mutation_collect_time_col character. mdl sample information column for collect time.
+#' @param mdl_mutation_collect_date_format character. mdl mutation collect time column date format.
 #' @param mdl_mutation_gene_col character. mdl sample information column for genename.
 #' @param mdl_mutation_indication_col character. mdl sample information column for indication(like "wildtype","mutation").
 #' @param mdl_mutations_aa_col character. mdl sample information column for amino acid
@@ -1296,8 +1634,8 @@ harmonize_mutations<-function(wes_sample_info,wes_sample_id_col,wes_patient_id_c
                               wes_seq_intervals,
                               wgs_sample_info,wgs_sample_id_col,wgs_patient_id_col,wgs_timepoint_col,wgs_sample_collect_col,
                               wgs_mutations=NULL,wgs_mutation_sample_id_col,wgs_gene_col='gene',wgs_chromosome_col="Chromosome",wgs_start_col="Start_Position",wgs_end_col="End_Position",wgs_keep_columns=c("transcript","aaannotation","func.knowngene","exonicfunc.knowngene","cdna","chrom","start","end","ref_allele","alt_allele","t_ref_count","t_alt_count","n_ref_count","n_alt_count"),
-                              mdl_sample_info,mdl_sample_id_col="Sample_ID",mdl_patient_id_col="Patient_ID",mdl_timepoint_col,mdl_sample_collect_time_col,
-                              mdl_mutations=NULL,mdl_mutation_sample_id_col=NULL,mdl_mutation_patient_id_col="Patient_ID",mdl_mutation_collect_time_col,mdl_mutation_gene_col="gene",mdl_mutation_indication_col="indication_name",mdl_mutations_aa_col="protein_description",mdl_mutation_panel_col="document_subtype_description",mdl_mutation_keep_columns=c("aa_change","indication_name","nucleotide_change" ,"reference_nucleotide","alternate_nucleotide","nucleotide_change_type" ,"nucleotide_change_subtype"),
+                              mdl_sample_info,mdl_sample_id_col="Sample_ID",mdl_patient_id_col="Patient_ID",mdl_timepoint_col,mdl_sample_collect_time_col,mdl_sample_collect_date_format="%Y-%m-%d",
+                              mdl_mutations=NULL,mdl_mutation_sample_id_col=NULL,mdl_mutation_patient_id_col="Patient_ID",mdl_mutation_collect_time_col,mdl_mutation_collect_date_format="%Y-%m-%d",mdl_mutation_gene_col="gene",mdl_mutation_indication_col="indication_name",mdl_mutations_aa_col="protein_description",mdl_mutation_panel_col="document_subtype_description",mdl_mutation_keep_columns=c("aa_change","indication_name","nucleotide_change" ,"reference_nucleotide","alternate_nucleotide","nucleotide_change_type" ,"nucleotide_change_subtype"),
                               panel_info,panel_id_col="document_type",panel_chromosome_col="Chromosome",panel_start_col="Start_Position",panel_end_col="End_Position",panel_gene_col="gene",
                               with_oncokb=T,oncokb_db,oncokb_gene_col="Hugo Symbol",with_cosmic=T,cosmic_db,cosmic_gene_col="GENE_NAME",cosmic_aa_col="Mutation AA",
                               mdl_columns2wes_columns=c("aa_change"="Protein_Change","nucleotide_change"= "cdna","reference_nucleotide"="Reference_Allele","alternate_nucleotide"="Tumor_Seq_Allele2"),
@@ -1324,9 +1662,8 @@ harmonize_mutations<-function(wes_sample_info,wes_sample_id_col,wes_patient_id_c
     #annotation with mutation database
     mdl_mutations<-annotate_mdl_mutations_with_mutationdb(mdl_mutations,mdl_mutations_gene_col="gene_name",mdl_mutations_aa_col="protein_description",with_oncokb=T,oncokb_db=oncokb_cancer_genes_info,oncokb_gene_col="Hugo Symbol",with_cosmic=T,cosmic_db=cosmic_mutations,cosmic_gene_col="GENE_NAME",cosmic_aa_col="Mutation AA")
     mdl_mutation_keep_columns<-c(mdl_mutation_keep_columns,c("oncokb","cosmic"))
-
-    mdl_mutations<-annotate_mdl_mutations_with_timepoints(mdl_mutations = mdl_mutations,mdl_mutation_patient_id_col = mdl_mutation_patient_id_col,mdl_mutation_collect_time_col = mdl_mutation_collect_time_col,
-                                                          timepoint_info = mdl_sample_info,ti_patient_id_col = mdl_patient_id_col,ti_timepoint_col = mdl_timepoint_col,ti_collect_time_col = mdl_sample_collect_time_col)
+    mdl_mutations<-annotate_mdl_mutations_with_timepoints(mdl_mutations = mdl_mutations,mdl_mutation_patient_id_col = mdl_mutation_patient_id_col,mdl_mutation_collect_time_col = mdl_mutation_collect_time_col,mdl_mutation_collect_date_format=mdl_mutation_collect_date_format,
+                                                          timepoint_info = mdl_sample_info,timepoint_info_patient_id_col = mdl_patient_id_col,timepoint_info_timepoint_col = mdl_timepoint_col,timepoint_info_collect_time_col = mdl_sample_collect_time_col,timepoint_info_collect_date_format=mdl_sample_collect_date_format)
 
 
     mdl_mutations<-data.frame(Source=mdl_mutations[[mdl_mutation_panel_col]],
@@ -1336,7 +1673,7 @@ harmonize_mutations<-function(wes_sample_info,wes_sample_id_col,wes_patient_id_c
                               Gene=mdl_mutations[[mdl_mutation_gene_col]],
                               Variant_Classification=mdl_mutations[["Variant_Classification"]],
                               Variant_Type=mdl_mutations[["Variant_Type"]],
-                              Collect_Time=mdl_mutations[[mdl_mutation_collect_time_col]],
+                              Collect_Time=as.character(mdl_mutations[[mdl_mutation_collect_time_col]]),
                               mdl_mutations[,mdl_mutation_keep_columns],
                               Comment_Timepoint=mdl_mutations[["Comment_Timepoint"]]
     )
@@ -1349,7 +1686,6 @@ harmonize_mutations<-function(wes_sample_info,wes_sample_id_col,wes_patient_id_c
     wes_mutations<-annotate_genomic_mutations_with_panel_info(genomic_mutations = wes_mutations,mutation_chromosome_col = wes_chromosome_col,mutation_start_col = wes_start_col,mutation_end_col = wes_end_col,mutation_gene_col=wes_gene_col,
                                                               panel_info = panel_info,panel_id_col = panel_id_col,panel_chromosome_col = panel_chromosome_col,panel_start_col = panel_start_col,panel_end_col = panel_end_col,panel_gene_col=panel_gene_col,
                                                               used_panels = panels)
-
     wes_mutations<-merge(wes_mutations,wes_sample_info[,c(wes_sample_id_col,wes_patient_id_col,wes_sample_collect_col,wes_timepoint_col)],by.x=wes_mutation_sample_id_col,by.y=wes_sample_id_col,all.x=T)
     wes_mutations[["Source"]]<-"WES"
     wes_mutations<-data.frame(Source=wes_mutations[["Source"]],
@@ -1398,13 +1734,19 @@ harmonize_mutations<-function(wes_sample_info,wes_sample_id_col,wes_patient_id_c
   combined_mutations<-combined_mutations %>% dplyr::group_by(Patient_ID,Timepoint,Gene,codon) %>% dplyr::mutate(CodonHits=dplyr::n()) %>% dplyr::arrange(Patient_ID,Timepoint,dplyr::desc(GeneHits),dplyr::desc(CodonHits),codon)
 
   if(combined){
-    combined_mutations<- combined_mutations %>% dplyr::group_by(Patient_ID,Timepoint,Gene,codon) %>% dplyr::mutate(N_callplatform=length(unique(Source)))
-    singlecall_combined_mutations<-combined_mutations %>% dplyr::filter(N_callplatform==1) %>% dplyr::mutate_if(is.numeric,as.character)
+    #browser()
+    combined_mutations<- combined_mutations %>% dplyr::group_by(Patient_ID,Timepoint,Gene,codon) %>% dplyr::mutate(N_codoncallplatform=length(unique(Source)))
+    combined_mutations<- combined_mutations %>% dplyr::group_by(Patient_ID,Timepoint,Gene,cdna) %>% dplyr::mutate(N_cdnacallplatform=length(unique(Source)))
+    singlecall_combined_mutations<-combined_mutations %>% dplyr::filter(N_codoncallplatform==1) %>% dplyr::mutate_if(is.numeric,as.character)
     singlecall_combined_mutations$Combined=FALSE
-    multicall_combined_mutations<-combined_mutations %>% dplyr::filter(N_callplatform>1) %>% dplyr::group_by(Patient_ID,Timepoint,Gene,codon) %>% dplyr::summarise(dplyr::across(dplyr::everything(),~paste(.x,collapse=";")))
+    multicall_combined_mutations<-combined_mutations %>% dplyr::filter(N_codoncallplatform>1) %>% dplyr::mutate_if(is.numeric,as.character) %>% dplyr::group_by(Patient_ID,Timepoint,Gene,codon) %>% dplyr::summarise(dplyr::across(dplyr::everything(),~paste(.x,collapse=";")))
     multicall_combined_mutations$Combined=TRUE
-    combined_mutations<-dplyr::bind_rows(multicall_combined_mutations,singlecall_combined_mutations)
+    if(nrow(multicall_combined_mutations)>0){
+      combined_mutations<-dplyr::bind_rows(multicall_combined_mutations,singlecall_combined_mutations)
+    }
+
   }
+
   combined_mutations$Variant_Type<-sapply(combined_mutations$Variant_Type,function(item){unlist(strsplit(item,";"))[1]})
   combined_mutations$Variant_Classification<-sapply(combined_mutations$Variant_Classification,function(item){unlist(strsplit(item,";"))[1]})
   combined_mutations$Support<- sapply(combined_mutations$Source,function(item){items<-unlist(strsplit(item,";"));ifelse(all(grepl("WES",items)),"WES",ifelse(all(!grepl("WES",items)),"MDL","MDL;WES"))})
@@ -1487,3 +1829,61 @@ oncogenicpathway_tableplot<-function(pathways,mutations,sample_info,gene_column=
   return(heatmap)
 }
 
+
+#' cancerhallmark_heatmap
+#' heatmap of cancer hallmarks
+#' @param assay data.frame. assay data, such as mutations.
+#' @param assay_format character. format of assay, like "l" for long format
+#' @param gene_id_column character. column for gene id.
+#' @param sample_id_col character. column for sample id.
+#' @param value_col character. column for value.
+#' @param cancerhallmarks data.frame. cancer hallmarks.
+#' @param top_anno HeatmapAnnotation. top annotation.
+#' @param top_anno_sample_order character. sample order of top annotation.
+#' @param hallmark_colors character. colors for hallmarks.
+#' @param impact_colors character. colors for impact.
+#' @param show_assay_color logic. whether show assay color individually.
+#' @param assay_colors character. colors for assay value.
+#' @param ...  list. parameter passed to Heatmap.
+#'
+#' @return list. contains hallmark_heatmap and underlying matrix.
+#' @export
+#'
+cancerhallmark_heatmap<-function(assay,assay_format="l",gene_id_column="Hugo_Symbol",sample_id_col="Sample_ID",value_col,cancerhallmarks=CosmicCancerGeneCensusHallmarks,top_anno,top_anno_sample_order,hallmark_colors=NULL,impact_colors=NULL,show_assay_color=F,assay_colors=NULL,...){
+  if(assay_format=="l"){
+    assay<-tidyr::pivot_wider(assay,id_cols = gene_id_column,names_from = sample_id_col,values_from = value_col,values_fn = function(items){ifelse(length(items)>1,"Multihits",items)})
+  } else {
+    assay[[gene_id_column]]<-rownames(assay)
+  }
+  assay<-assay[assay[[gene_id_column]] %in% unique(cancerhallmarks$GENE_SYMBOL),]
+  assay<-assay[,c(gene_id_column,top_anno_sample_order)]
+  assay<-merge(cancerhallmarks,assay,by.x="GENE_SYMBOL",by.y=gene_id_column)
+
+  n_samples<-rowSums(!is.na(assay[,(ncol(cancerhallmarks)+1):(ncol(assay))]))
+  assay<-assay[order(assay$HALLMARK,n_samples,decreasing=T),]
+  if(is.null(hallmark_colors)){
+    hallmark_colors<-sample(c('#e6194b', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4', '#46f0f0', '#f032e6', '#bcf60c', '#fabebe', '#008080', '#e6beff', '#9a6324', '#fffac8', '#800000', '#aaffc3', '#808000', '#ffd8b1', '#000075'),length(unique(cancerhallmarks$HALLMARK)))
+    names(hallmark_colors)<-unique(cancerhallmarks$HALLMARK)
+  }
+  if(is.null(impact_colors)){
+    impact_colors<-c("suppresses"="red","promotes"="blue","promotes;suppresses"="yellow","unknown"="grey")
+  }
+  hallmark_row_anno<-ComplexHeatmap::rowAnnotation(Hallmark=assay$HALLMARK,Impact=assay$IMPACT,col=list("Hallmark"=hallmark_colors,"Impact"=impact_colors))
+  heatmap_matrix<-as.matrix(assay[,(ncol(cancerhallmarks)+1):(ncol(assay))])
+  rownames(heatmap_matrix)<-assay$GENE_SYMBOL
+  if(show_assay_color){
+    if(is.null(assay_colors)){
+      assay_colors<-sample(c('#e6194b', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4', '#46f0f0', '#f032e6', '#bcf60c', '#fabebe', '#008080', '#e6beff', '#9a6324', '#fffac8', '#800000', '#aaffc3', '#808000', '#ffd8b1', '#000075'),length(stats::na.omit(unique(as.vector(heatmap_matrix)))))
+      names(assay_colors)<-stats::na.omit(unique(as.vector(heatmap_matrix)))
+      if("Silent" %in% names(assay_colors)) {assay_colors["Silent"]="white"}
+    }
+    heatmap_plot<-ComplexHeatmap::Heatmap(heatmap_matrix,name="Variant_Impact",cluster_rows = F,cluster_columns = F,col=assay_colors,na_col = "grey",top_annotation = top_anno,left_annotation = hallmark_row_anno,row_split = assay$HALLMARK,row_title_gp = grid::gpar(fontsize=0),row_names_side = "left",row_names_gp = grid::gpar(fontsize=3),...)
+
+  } else{
+    assay_colors<-rep("red",length(stats::na.omit(unique(as.vector(heatmap_matrix)))))
+    names(assay_colors)<-stats::na.omit(unique(as.vector(heatmap_matrix)))
+    if("Silent" %in% names(assay_colors)) {assay_colors["Silent"]="white"}
+    heatmap_plot<-ComplexHeatmap::Heatmap(heatmap_matrix,name="Variant_Impact",cluster_rows = F,cluster_columns = F,col=assay_colors,na_col = "grey",top_annotation = top_anno,left_annotation = hallmark_row_anno,row_split = assay$HALLMARK,row_title_gp = grid::gpar(fontsize=0),row_names_side = "left",row_names_gp = grid::gpar(fontsize=3),show_heatmap_legend = F,...)
+  }
+  return(list(heatmap_matrix=assay,heatmap_plot=heatmap_plot))
+}

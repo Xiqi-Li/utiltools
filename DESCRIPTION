@@ -12,6 +12,7 @@ RoxygenNote: 7.3.1
 Imports: 
     ADAPTS,
     apcluster,
+    ape,
     assertthat,
     BiocGenerics,
     BSgenome.Hsapiens.UCSC.hg19,
@@ -35,6 +36,8 @@ Imports:
     EnvStats,
     EPIC,
     fgsea,
+    fields,
+    foundry,
     GenomeInfoDb,
     GenomicAlignments,
     GenomicRanges,
@@ -81,19 +84,23 @@ Imports:
     simplifyEnrichment,
     skmeans,
     snakecase,
+    sparseSVM,
     stats,
     stringr,
     SummarizedExperiment,
     survival,
     survivalAnalysis,
+    TCGAbiolinks,
     testit,
     tidyr,
     topGO,
+    TreeTools,
     TxDb.Hsapiens.UCSC.hg19.knownGene,
     TxDb.Hsapiens.UCSC.hg38.knownGene,
     umap,
     useful,
     utils,
-    xCell
+    xCell,
+    zoo
 Depends: 
     R (>= 2.10)
