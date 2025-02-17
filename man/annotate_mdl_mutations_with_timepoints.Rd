@@ -8,10 +8,12 @@ annotate_mdl_mutations_with_timepoints(
   mdl_mutations,
   mdl_mutation_patient_id_col = "Patient_ID",
   mdl_mutation_collect_time_col,
+  mdl_mutation_collect_date_format = "\%Y-\%m-\%d",
   timepoint_info,
-  ti_patient_id_col = "Patient_ID",
-  ti_timepoint_col,
-  ti_collect_time_col
+  timepoint_info_patient_id_col = "Patient_ID",
+  timepoint_info_timepoint_col,
+  timepoint_info_collect_time_col,
+  timepoint_info_collect_date_format = "\%m/\%d/\%Y"
 )
 }
 \arguments{
@@ -21,13 +23,17 @@ annotate_mdl_mutations_with_timepoints(
 
 \item{mdl_mutation_collect_time_col}{character. mdl mutation column for collect time}
 
+\item{mdl_mutation_collect_date_format}{character. mdl mutation collect time column date format.}
+
 \item{timepoint_info}{data.frame. mdl sample timepoint information}
 
-\item{ti_patient_id_col}{character. mdl sample timepoint information column for patient id}
+\item{timepoint_info_patient_id_col}{character. mdl sample timepoint information column for patient id}
 
-\item{ti_timepoint_col}{character. mdl sample timepoint information column for timepoint}
+\item{timepoint_info_timepoint_col}{character. mdl sample timepoint information column for timepoint}
 
-\item{ti_collect_time_col}{character. mdl sample timepoint information column for collect time.}
+\item{timepoint_info_collect_time_col}{character. mdl sample timepoint information column for collect time.}
+
+\item{timepoint_info_collect_date_format}{character. time format for timepoint info collect time.}
 }
 \value{
 data.frame. timepoint annotated mdl mutations

@@ -40,29 +40,46 @@ fusion2cff<-function(fusions,gene_annotations,TCGA_fusions=TCGA_fusions,cancer_t
   fusions<-fusions[rep(1:nrow(fusions),unname(Genes2_splits_count)),]
   fusions$Genes2_<-Genes2_splits
 
-  fusions$Genes1_Fun<-ifelse(fusions$Genes1 %in% gene_annotations$Gene_ID,gene_annotations$Gene_FUN[match(fusions$Genes1,gene_annotations$Gene_ID)],"")
-  fusions$Genes2_Fun<-ifelse(fusions$Genes2 %in% gene_annotations$Gene_ID,gene_annotations$Gene_FUN[match(fusions$Genes2,gene_annotations$Gene_ID)],"")
+  fusions$Genes1_Fun<-ifelse(fusions$Genes1 %in% gene_annotations$Gene_Symbol,gene_annotations$Function[match(fusions$Genes1,gene_annotations$Gene_Symbol)],"")
+  fusions$Genes2_Fun<-ifelse(fusions$Genes2 %in% gene_annotations$Gene_Symbol,gene_annotations$Function[match(fusions$Genes2,gene_annotations$Gene_Symbol)],"")
 
   fusions$split_cnt=-1
-  fusions$split_cnt[fusions$Fusion_Method=="FUSIONMAP"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="FUSIONMAP"],gregexpr("(?<=UniqCutPosCount=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="FUSIONMAP"],perl = T))))
-  fusions$split_cnt[fusions$Fusion_Method=="TOPHATFUSION"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],gregexpr("(?<=splitReads=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],perl = T))))
-  fusions$split_cnt[fusions$Fusion_Method=="MAPSPLICE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],gregexpr("(?<=splitrcnt=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],perl = T))))
-  fusions$split_cnt[fusions$Fusion_Method=="DEFUSE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],gregexpr("(?<=uniqReadCount=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],perl = T))))
+  fusion_methods<-unique(fusions$Fusion_Method)
+  if("FUSIONMAP" %in% fusion_methods){
+    fusions$split_cnt[fusions$Fusion_Method=="FUSIONMAP"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="FUSIONMAP"],gregexpr("(?<=UniqCutPosCount=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="FUSIONMAP"],perl = T))))
+  }
+  if("TOPHATFUSION" %in% fusion_methods){
+    fusions$split_cnt[fusions$Fusion_Method=="TOPHATFUSION"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],gregexpr("(?<=splitReads=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],perl = T))))
+  }
+  if("MAPSPLICE" %in% fusion_methods){
+    fusions$split_cnt[fusions$Fusion_Method=="MAPSPLICE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],gregexpr("(?<=uniqReadCount=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],perl = T))))
+  }
+  if("DEFUSE" %in% fusion_methods){
+    fusions$split_cnt[fusions$Fusion_Method=="DEFUSE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],gregexpr("(?<=splitrcnt=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],perl = T))))
+  }
+  if("LUMPY" %in% fusion_methods){
+    fusions$split_cnt[fusions$Fusion_Method=="LUMPY"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="LUMPY"],gregexpr("(?<=SR=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="LUMPY"],perl = T))))
+  }
 
-  #fusions$split_cnt=ifelse(fusions$Fusion_Method=="FUSIONMAP",as.numeric(unlist(regmatches(fusions$MethodEvidence,gregexpr("(?<=UniqCutPosCount=)[[:digit:]]+",fusions$MethodEvidence,perl = T)))),
-  #                         ifelse(fusions$Fusion_Method=="TOPHATFUSION",as.numeric(unlist(regmatches(fusions$MethodEvidence,gregexpr("(?<=splitReads=)[[:digit:]]+",fusions$MethodEvidence,perl = T)))),
-  #                                ifelse(fusions$Fusion_Method=="MAPSPLICE",as.numeric(unlist(regmatches(fusions$MethodEvidence,gregexpr("(?<=uniqReadCount=)[[:digit:]]+",fusions$MethodEvidence,perl = T)))),-1)))
   stopifnot("There is NA value in split_cnt"=all(!is.na(fusions$split_cnt)))
 
   fusions$span_cnt=-1
-  fusions$span_cnt[fusions$Fusion_Method=="FUSIONMAP"]=-1
-  fusions$span_cnt[fusions$Fusion_Method=="TOPHATFUSION"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],gregexpr("(?<=spanMates=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],perl = T))))
-  fusions$span_cnt[fusions$Fusion_Method=="MAPSPLICE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],gregexpr("(?<=spancnt=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],perl = T))))
-  fusions$span_cnt[fusions$Fusion_Method=="DEFUSE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],gregexpr("(?<=uniqPairedReadCount=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],perl = T))))
+  if("FUSIONMAP" %in% fusion_methods){
+    fusions$span_cnt[fusions$Fusion_Method=="FUSIONMAP"]=-1
+  }
+  if("TOPHATFUSION" %in% fusion_methods){
+    fusions$span_cnt[fusions$Fusion_Method=="TOPHATFUSION"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],gregexpr("(?<=spanMates=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="TOPHATFUSION"],perl = T))))
+  }
+  if("MAPSPLICE" %in% fusion_methods){
+    fusions$span_cnt[fusions$Fusion_Method=="MAPSPLICE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],gregexpr("(?<=uniqPairedReadCount=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="MAPSPLICE"],perl = T))))
+  }
+  if("DEFUSE" %in% fusion_methods){
+    fusions$span_cnt[fusions$Fusion_Method=="DEFUSE"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],gregexpr("(?<=spancnt=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="DEFUSE"],perl = T))))
+  }
+  if("LUMPY" %in% fusion_methods){
+    fusions$span_cnt[fusions$Fusion_Method=="LUMPY"]<-as.numeric(unlist(regmatches(fusions$MethodEvidence[fusions$Fusion_Method=="LUMPY"],gregexpr("(?<=PE=)[[:digit:]]+",fusions$MethodEvidence[fusions$Fusion_Method=="LUMPY"],perl = T))))
+  }
 
-  #fusions$span_cnt=ifelse(fusions$Fusion_Method=="FUSIONMAP",-1,
-  #                        ifelse(fusions$Fusion_Method=="TOPHATFUSION",as.numeric(unlist(regmatches(fusions$MethodEvidence,gregexpr("(?<=spanMates=)[[:digit:]]+",fusions$MethodEvidence,perl = T)))),
-  #                               ifelse(fusions$Fusion_Method=="MAPSPLICE",as.numeric(unlist(regmatches(fusions$MethodEvidence,gregexpr("(?<=uniqPairedReadCount=)[[:digit:]]+",fusions$MethodEvidence,perl = T)))),-1)))
   stopifnot("There is NA value in span_cnt"=all(!is.na(fusions$span_cnt)))
   fusions<-fusions %>% dplyr::group_by(Genes1,Genes2) %>% dplyr::mutate(n_methods=length(unique(Fusion_Method)))
   fusions<-fusions %>% dplyr::group_by(Genes1,Genes2) %>% dplyr::mutate(n_sample=length(unique(Sample_ID)))
@@ -360,13 +377,14 @@ fusionPlot<-function(fusions,top_filter=30L,top_anno,top_anno_sample_order,type_
                       column_order=sample_order,
                       show_heatmap_legend=F)
   fusion_legend<-ComplexHeatmap::Legend(title="Fusion_Type",labels=names(type_col),type="points",pch=19,border=FALSE,background = NA,legend_gp=grid::gpar(col=type_col,lwd=6))
-  frequence_legend<-ComplexHeatmap::Legend(title="Num_Caller",labels=c("2","3"),graphics=list(function(x, y, w, h) grid::grid.text("**", x, y, gp = grid::gpar(col = "black")),
-                                                                              function(x, y, w, h) grid::grid.text("***", x, y, gp = grid::gpar(col = "black"))),
+  frequence_legend<-ComplexHeatmap::Legend(title="Num_Caller",labels=c("2","3","4"),graphics=list(function(x, y, w, h) grid::grid.text("**", x, y, gp = grid::gpar(col = "black")),
+                                                                              function(x, y, w, h) grid::grid.text("***", x, y, gp = grid::gpar(col = "black")),
+                                                                              function(x, y, w, h) grid::grid.text("****", x, y, gp = grid::gpar(col = "black"))),
                            border=FALSE,background = NA,legend_gp=grid::gpar(lwd=6))
 
   fusion_p_list<-method_heatmap+genefunction_heatmap+fusion_p
   if(!dir.exists(output_dir)){dir.create(output_dir,recursive = T)}
-  svg(file.path(output_dir,"fusion_plot.svg"),width=12,height=12)
+  svg(file.path(output_dir,"fusion_plot.svg"),width=20,height=15)
   if(annotate_frequence){
     legend_list<-list(method_legend,genefunction_legend,fusion_legend,frequence_legend)
   } else {

@@ -38,10 +38,12 @@ harmonize_mutations(
   mdl_patient_id_col = "Patient_ID",
   mdl_timepoint_col,
   mdl_sample_collect_time_col,
+  mdl_sample_collect_date_format = "\%Y-\%m-\%d",
   mdl_mutations = NULL,
   mdl_mutation_sample_id_col = NULL,
   mdl_mutation_patient_id_col = "Patient_ID",
   mdl_mutation_collect_time_col,
+  mdl_mutation_collect_date_format = "\%Y-\%m-\%d",
   mdl_mutation_gene_col = "gene",
   mdl_mutation_indication_col = "indication_name",
   mdl_mutations_aa_col = "protein_description",
@@ -129,6 +131,8 @@ harmonize_mutations(
 
 \item{mdl_sample_collect_time_col}{character. mdl sample information column for collect time.}
 
+\item{mdl_sample_collect_date_format}{character. timepoint information collect time column date format.}
+
 \item{mdl_mutations}{data.frame. mdl mutations.}
 
 \item{mdl_mutation_sample_id_col}{character. mdl mutation column for sample id.}
@@ -136,6 +140,8 @@ harmonize_mutations(
 \item{mdl_mutation_patient_id_col}{character. mdl mutation column for patient id.}
 
 \item{mdl_mutation_collect_time_col}{character. mdl sample information column for collect time.}
+
+\item{mdl_mutation_collect_date_format}{character. mdl mutation collect time column date format.}
 
 \item{mdl_mutation_gene_col}{character. mdl sample information column for genename.}
 

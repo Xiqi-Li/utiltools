@@ -12,7 +12,9 @@ get_snps_for_canopy(
   snps,
   gene_locs,
   cancer_genes,
-  driver_genes
+  driver_genes,
+  literated_oncogenes,
+  n_genes_per_sample_cluster = 3
 )
 }
 \arguments{
@@ -31,6 +33,8 @@ get_snps_for_canopy(
 \item{cancer_genes}{character. cancer genes vector.}
 
 \item{driver_genes}{character. driver genes vector.}
+
+\item{n_genes_per_sample_cluster}{numeric. number of genes per cluster (Mclust) in a sample}
 }
 \value{
 data.frame. annotated snps for canopy.

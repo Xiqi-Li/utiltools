@@ -27,9 +27,11 @@ complex_oncoplot(
   bg_color = "#dcdedc",
   remove_empty_sample = F,
   remove_macromolecular_gene = F,
+  mark_macromolecular_gene = F,
   macromolecular_mark = "*",
   macromolecular_threshold = 10000,
   top_annotation = NULL,
+  top_anno_sample_order = NULL,
   output_dir = "./",
   ...
 )
@@ -77,11 +79,15 @@ complex_oncoplot(
 
 \item{remove_macromolecular_gene}{logic. remove macromolecular genes that detemined by macromolecular_threshold, default FALSE.}
 
+\item{mark_macromolecular_gene}{logic. mark macromolecular genes with macromolecular_mark.}
+
 \item{macromolecular_mark}{character. used to mark macromolecular gene if set remove_macromolecular_gene as FALSE, default *.}
 
 \item{macromolecular_threshold}{numeric. macromolecular threshold that determine whether macromolecular, default 10000bp.}
 
 \item{top_annotation}{HeatmapAnotation. top annotation for oncoplot, default NULL, if NULL, total alteration burden gona be used as top annotaion.}
+
+\item{top_anno_sample_order}{character. sample orders for top annotation.}
 
 \item{output_dir}{character. output plot directory.}
 

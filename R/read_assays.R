@@ -110,9 +110,16 @@ readCN<-function(copynumber_assay_info,sample_id_column="Sample_ID",directory_co
   segments<-lapply(1:nrow(copynumber_assay_info),function(i){
     segListfile<-file.path(copynumber_assay_info[i,directory_column],copynumber_assay_info[i,file_column]);
     segment<-utils::read.csv2(segListfile,header=T,stringsAsFactors = F,check.names = F,sep=seperator,...);
-    colnames(segment)<-c("Sample_ID","chromosome", "start", "end", "probes", "segmean");
-    segment$segmean<-as.numeric(segment$segmean)
-    segment[["Sample_ID"]]=copynumber_assay_info[i,sample_id_column];
+    if(file_column=="SegList_File"){
+      colnames(segment)<-c("Sample_ID","chromosome", "start", "end", "probes", "segmean");
+      segment$segmean<-as.numeric(segment$segmean)
+      segment[["Sample_ID"]]=copynumber_assay_info[i,sample_id_column];
+    }
+    if(file_column=="SegLog2_File"){
+      colnames(segment)<-c("chromosome", "start", "end","width", "ref_probes","tumor_probes", "log2ratio");
+      segment$log2ratio<-as.numeric(segment$log2ratio)
+      segment<-data.frame(Sample_ID=copynumber_assay_info[i,sample_id_column],segment)
+    }
     return(segment)
   })
   segments<-do.call(rbind,segments)

@@ -782,3 +782,120 @@ predictGroup<-function(sample_feature,group1_features,group2_features,sample_gro
   }
 }
 
+#' read_foundry_datasets
+#' read datasets from foundry
+#' @param foundry.hostname character. http for foundry webseite
+#' @param foundry.token character. token used for downloading dataset from foundry. create at https://foundry.mdanderson.edu/workspace/settings/tokens
+#' @param rid character. dataset id.
+#' @param aliases.yml character.  yml file contain RID information of datasets
+#'
+#' @return list. list of datasets
+#' @export
+#'
+read_foundry_datasets<-function(foundry.hostname="foundry.mdanderson.edu",foundry.token,rid,aliases.yml="~/.foundry/aliases.yml"){
+  stopifnot("token missing!"=!missing(foundry.token))
+  options(foundry.hostname = foundry.hostname,foundry.token = foundry.token)
+
+  if(!dir.exists("~/.foundry")){
+    dir.create("~/.foundry",recursive = T)
+    file.create("~/.foundry/aliases.yml")
+  }
+
+  if(!missing(rid)){
+    content=paste("foundry_data:\n    rid: ",rid,sep="")
+    cat(content,file="~/.foundry/aliases.yml")
+  } else {
+    if(!file.exists("~/.foundry/aliases.yml")){
+      file.copy(aliases.yml,"~/.foundry/aliases.yml")
+    }
+  }
+
+  aliases<-yaml::read_yaml("~/.foundry/aliases.yml")
+  datasets<-lapply(names(aliases), function(aliase){
+    df<-as.data.frame(foundry::datasets.read_table(aliase))
+    df
+  })
+  names(datasets)<-names(aliases)
+  return(datasets)
+}
+
+
+#' svmsurvivalSignatures
+#' extract assay signatures correlated with survival using svm
+#' @param time numeric. survival time.
+#' @param status nmeric. survival status
+#' @param covariates matrix. covariate assay matrix.
+#' @param survival_cat character. survival category.
+#' @param uni_ret character. keep coefficient or pvalue from unicox test.
+#' @param uni_cox_pvalue_cutoff numeric. pvalue cutoff from unicox test.
+#' @param uni_cox_coef_cutoff numeric. coefficient cutoff from unicox test.
+#' @param alphas numeric. alpha parameter passed to cv.sparseSVM
+#' @param scale logic. whether to scale covariates for heatmap
+#' @param ... list. extra parameters passed to cv.sparseSVM
+#'
+#' @return list. contains unicox test result, selected beta value, selected covariates, ROC, opotimal cut based on ROC, and heatmap
+#' @export
+#'
+svmsurvivalSignatures<-function(time,status,covariates,survival_cat,uni_ret="pvalue",uni_cox_pvalue_cutoff =0.1,uni_cox_coef_cutoff=0,alphas,scale=T,...){
+  #firstly, using univariate cox model to get significant genes list
+
+  uni_cox_results_<-apply(covariates,1,function(row){uni_cox(time=time,status=status,covariate=row,returnvalue = uni_ret)})
+  uni_cox_results<-as.data.frame(matrix(uni_cox_results_,nrow=nrow(covariates),byrow=T))
+  rownames(uni_cox_results)<-rownames(covariates)
+  if(uni_ret=="both"){
+    coln_uni_cox_results<-c("coef","pvalue")
+  } else{
+    coln_uni_cox_results<-uni_ret
+  }
+  colnames(uni_cox_results)<-coln_uni_cox_results
+
+  if("pvalue" %in% colnames(uni_cox_results)){
+    uni_cox_results<-uni_cox_results[uni_cox_results[,"pvalue"]<=uni_cox_pvalue_cutoff,,drop=F]
+  }
+  if("coef" %in% colnames(uni_cox_results)){
+    uni_cox_results<-uni_cox_results[abs(uni_cox_results[,"coef"])>uni_cox_coef_cutoff,,drop=F]
+  }
+
+  # using lasso cox model and get signature genes whose beta is not 0
+  sub_covariates<-t(covariates[rownames(uni_cox_results),])
+  assertthat::are_equal(nrow(sub_covariates),length(survival_cat))
+  cv.fits<-lapply(alphas,function(alpha){
+    cv.fit <- sparseSVM::cv.sparseSVM(sub_covariates, survival_cat, alpha=alpha,...)
+    return(cv.fit)
+  })
+  best.fit<-cv.fits[[which.min(apply(sapply(cv.fits, function(cv.fit){c(min(cv.fit$cve),min(cv.fit0$cvse))}),2,prod))]]
+  selected_coef<-coef(best.fit)[coef(best.fit)!=0][-1]
+  selected_covariates<-t(covariates[names(selected_coef),])
+
+  survival_df<-data.frame(time=time,status=status,selected_covariates)
+  cox_res<-survival::coxph(as.formula(paste("Surv(time,status)~",paste(colnames(selected_covariates),collapse = "+"),sep="")),data=survival_df)
+  selected_betas<-cox_res$coefficients
+  #using signature genes and risk score was calulated riskscore=sum(beta(gene)*(x(gene)-mean(x(gene)))),see paper:Gene-Expression Signature Predicts Postoperative Recurrence in Stage I Non-Small Cell Lung Cancer Patients
+  selected_covariates<-covariates[names(selected_betas),]
+  risk_scores<-colSums((selected_covariates-apply(selected_covariates,1,mean))*selected_betas)
+
+  #using time dependent roc curve and determine the optimal cutpoint, see paper:Time-dependent ROC curve analysis in medical research: current methods and applications
+  #for optimal cutpoint of single roc,see package cutpointr
+  #for time dependent roc, the general optimal cutpoint is the value which get greatest total sum of sensitivity and specificity across all times
+  require(survival)
+  roc<-timeROC::timeROC(T=time,delta = status,marker=risk_scores,cause=1,weighting = "marginal",times=quantile(time,seq(0.1,0.9,0.1)),iid=TRUE)
+
+  sen_and_spe<-roc$TP+(1-roc$FP)
+  optimal_cut<-c(sort(unique(risk_scores)),Inf)[which.max(rowSums(sen_and_spe))]
+
+  #heatmap
+  risk_order<-order(risk_scores)
+  beta_order<-order(selected_betas)
+  top_anno<-ComplexHeatmap::HeatmapAnnotation(time=ComplexHeatmap::anno_barplot(time[risk_order],gp=grid::gpar(col=ifelse(status[risk_order]==1,"red","blue"))),riskscore=ComplexHeatmap::anno_barplot(risk_scores[risk_order]))
+  right_anno<-ComplexHeatmap::rowAnnotation(beta=ComplexHeatmap::anno_barplot(selected_betas[beta_order]))
+  if(scale){
+    heatmap_data<-t(scale(t(selected_covariates[beta_order,risk_order])))
+  } else{
+    heatmap_data<-selected_covariates[beta_order,risk_order]
+  }
+
+  h_map<-ComplexHeatmap::Heatmap(heatmap_data,name="expression",cluster_rows = F,cluster_columns = F,top_annotation = top_anno,right_annotation = right_anno)
+  return(list(uni_cox_results=uni_cox_results_,selected_betas=selected_betas,selected_covariates=selected_covariates,risk_scores=risk_scores,roc=roc,optimal_cut=optimal_cut,heatmap=h_map))
+}
+
+

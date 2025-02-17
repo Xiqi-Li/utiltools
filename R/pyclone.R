@@ -22,7 +22,7 @@
 #'
 prepare_snpsegments_for_pyclone_VI<-function(snp_assay_info,snp_sample_id_column="Sample_ID",snp_directory_column=c("Remote_Directory","Direcotry"),snp_file_column="snp_File",snps,seg_assay_info,seg_sample_id_column="Sample_ID",seg_directory_column=c("Remote_Directory","Direcotry"),seg_file_column="segment_File",segments,test_alternative_solutions_file_column="purity_File",purities,output_file="snp_segments.tsv"){
   cat("pyclone only works for samples share most same mutations. Therefore, usually samples from same patient are highly recommended! Such as  Baseline and TP2 samples from same patient.")
-  if(missing(snps)){
+    if(missing(snps)){
     snps<-lapply(1:nrow(snp_assay_info),function(i){
       sample_id=snp_assay_info[i,snp_sample_id_column]
       snp<-read.csv(file.path(snp_assay_info[i,snp_directory_column],snp_assay_info[i,snp_file_column]),header=T,stringsAsFactors = F,check.names = F,sep='\t')
@@ -68,14 +68,14 @@ prepare_snpsegments_for_pyclone_VI<-function(snp_assay_info,snp_sample_id_column
 
   snp_segments<-lapply(samples,function(samp){
     snp<-snps[snps[["Sample_ID"]]==samp,c("Sample_ID","chrom","start","end","ref_counts","alt_counts")]
-    snp_gr<-df2granges(snp,genome = "hg19",simplified = T,xy = T,seqnames_col = "chrom",start_col = "start",end_col = "end",meta_cols = c("ref_counts","alt_counts"))
+    snp_gr<-utiltools::df2granges(snp,genome = "hg19",simplified = T,xy = T,seqnames_col = "chrom",start_col = "start",end_col = "end",meta_cols = c("ref_counts","alt_counts"))
 
     segment<-segments[segments[["Sample_ID"]]==samp,c("Sample_ID","chromosome","start.pos",'end.pos',"CNt","A","B","LPP")]
-    segment_gr<-df2granges(segment,genome = "hg19",simplified = T,xy = T,seqnames_col = "chromosome",start_col = "start.pos",end_col = "end.pos",meta_cols = c("CNt","A","B","LPP"))
+    segment_gr<-utiltools::df2granges(segment,genome = "hg19",simplified = T,xy = T,seqnames_col = "chromosome",start_col = "start.pos",end_col = "end.pos",meta_cols = c("CNt","A","B","LPP"))
     snp_gr<-plyranges::join_overlap_inner(snp_gr,segment_gr)
 
     purity=purities[purities[["Sample_ID"]]==samp,"cellularity"]
-    res<-data.frame(mutation_id=paste(GenomeInfoDb::seqnames(snp_gr),start(snp_gr),sep=":"),
+    res<-data.frame(mutation_id=paste(GenomeInfoDb::seqnames(snp_gr),GenomicRanges::start(snp_gr),sep=":"),
                     sample_id=samp,
                     ref_counts=S4Vectors::mcols(snp_gr)[["ref_counts"]],
                     alt_counts=S4Vectors::mcols(snp_gr)[["alt_counts"]],
