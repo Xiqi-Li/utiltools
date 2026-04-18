@@ -1,92 +1,118 @@
 # utiltools
 
-various tools used for bioassay analysis
+Low-level domain functions for bulk multi-omic cancer cohort analysis. This package is the foundation of the HaifengPackages system — it has no internal package dependencies and provides all the computational workhorse functions used by the `assay`, `bulkexperiment`, and `analysis` packages.
 
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+## Role in the Pipeline
 
 ```
-cd existing_repo
-git remote add origin http://gitlab.mdanderson.edu/HZhu2/utiltools.git
-git branch -M main
-git push -uf origin main
+utiltools  <-- YOU ARE HERE (no internal deps)
+    └── assay
+         └── bulkexperiment
+              └── analysis
 ```
 
-## Integrate with your tools
+`utiltools` contains the raw computational logic: file readers, mRNA processing algorithms, clustering implementations, DGE wrappers, immune deconvolution, mutational analysis, CNV correction, fusion filtering, survival tools, and clonal evolution preparation. It does not define any S4 classes.
 
-- [ ] [Set up project integrations](http://gitlab.mdanderson.edu/HZhu2/utiltools/-/settings/integrations)
+## What It Does
 
-## Collaborate with your team
+| Domain | Functions | Key capabilities |
+|---|---|---|
+| **File I/O** | `readRSEM`, `readSNP`, `readInDel`, `readCN`, `readPurity`, `readFusion` | Read raw output from RSEM, MuTect2, Pindel, Sequenza, and 5 fusion callers |
+| **mRNA processing** | `stableCluster`, `consensus_immunedeconvolute`, `dge_limma`, `gsea`, `survivalSignatures` | 13-algorithm consensus clustering, 14-method immune deconvolution, limma DGE, fGSEA, LASSO-Cox |
+| **Mutational analysis** | `filter_mutects`, `complex_oncoplot` | MuTect2 22-filter QC pipeline, ComplexHeatmap oncoplots |
+| **CNV** | `isar_transform`, `gggenome` | Purity/ploidy ISAR correction, genome-wide and arm-level CN visualization |
+| **Fusions** | `readFusion`, fusion filtering helpers | Multi-caller fusion reconciliation, CFF export, fusion oncoplots |
+| **General utilities** | `subsetExperiment`, `survivalSignatures` | SQL-based cohort subsetting (RSQLite), survival analysis helpers |
+| **Clonal evolution** | `preparecanopytree`, `prepare_snpsegments_for_pyclone_VI` | Canopy phylogenetic tree input prep, PyClone-VI TSV builder |
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Automatically merge when pipeline succeeds](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+## Source File Organization
 
-## Test and Deploy
+| File | Domain |
+|---|---|
+| `read_assays.R` | File readers for all raw data types |
+| `mRNA.R` | mRNA processing, 13-algorithm clustering, DGE wrappers, GSEA, immune deconvolution |
+| `mutations.R` | SNP/INDEL filtering, oncoplot, mutation annotation |
+| `functions.R` | General utilities: survival, genomic ranges, data alignment, Foundry I/O |
+| `copynumber.R` | ISAR CNV purity/ploidy correction, genome/arm visualization |
+| `fusion.R` | Multi-caller fusion filtering, fusion oncoplots |
+| `canopy.R` | Canopy clonal tree input preparation and plotting |
+| `pyclone.R` | PyClone-VI input preparation, CCF calculation |
 
-Use the built-in continuous integration in GitLab.
+## Key Function Details
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing(SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+### `stableCluster()` — Stable Consensus Clustering
 
-***
+Runs consensus clustering across up to 13 algorithms (kmeans, PAM, NMF, spectral, SOM, hierarchical, DBSCAN, Gaussian mixture, etc.) with bootstrap and/or perturbation resampling. Returns cluster assignments with stability scores and auto-selects k using NbClust indices. Far more robust than single-method clustering for small-to-medium cancer cohorts.
 
-# Editing this README
+```r
+clusters <- stableCluster(
+    data    = expr_matrix,    # features x samples
+    k       = 2:6,            # range of cluster numbers to test
+    nTimes  = 100,            # resampling iterations
+    method  = "combined"      # "bootstrap", "perturbation", or "combined"
+)
+```
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!).  Thank you to [makeareadme.com](https://www.makeareadme.com/) for this template.
+### `consensus_immunedeconvolute()` — 14-Method Immune Deconvolution
 
-## Suggestions for a good README
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Runs and reconciles 14 immune deconvolution methods (CIBERSORT, TIMER, xCell, EPIC, ImmuCellAI, MCPcounter, DeconRNASeq, ABIS, ConsensusTME, ESTIMATE, QUANTISEQ, XCELL, TIMER2, ADAPTS). Standardizes cell-type names across methods and retains only cell types detected by at least N methods.
 
-## Name
-Choose a self-explaining name for your project.
+```r
+icf_result <- consensus_immunedeconvolute(
+    tpm_matrix  = tpm,         # genes x samples TPM matrix
+    methods     = c("cibersort", "timer", "xcell", "epic"),
+    min_methods = 3            # keep cell types detected by >= 3 methods
+)
+```
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+### `dge_limma()` — Differential Expression
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+Limma-trend or limma-voom DGE with support for covariates and paired/block designs.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```r
+dge_result <- dge_limma(
+    expr_matrix    = log2_matrix,
+    group_col      = sample_info$TreatmentArm,
+    covariate_col  = sample_info$Age,
+    block_col      = sample_info$Patient_ID,   # for paired design
+    method         = "trend"                   # or "voom"
+)
+```
+
+### `filter_mutects()` — MuTect2 SNP Filtering
+
+Applies a 22-step filter pipeline (mapping quality, log-odds tumor score, tumor VAF, coverage, germline VAF, etc.) and writes a trace file recording sample counts after each filter step.
+
+### `prepare_snpsegments_for_pyclone_VI()` — PyClone-VI Input
+
+Joins SNP calls with copy-number segments and purity values to build the TSV input required by PyClone-VI for CCF estimation.
 
 ## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+```r
+# No internal package dependencies; install first in the dependency chain
+devtools::install("utiltools")
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+# Or for interactive development:
+devtools::load_all("utiltools")
+```
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+## Key External Dependencies
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+Immune deconvolution: `immunedeconv`, `e1071`, `EPIC`, `ImmuCellAI`, `xCell`, `ADAPTS`, `preprocessCore`, `limSolve`, `pcaMethods`, `DeconRNASeq`
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+mRNA/DGE: `limma`, `edgeR`, `DESeq2`, `sva`, `umap`, `GSVA`, `fgsea`, `clusterProfiler`, `NbClust`
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+Clustering: `ClassDiscovery`, `mclust`, `cluster`, `dbscan`, `kernlab`, `skmeans`, `kohonen`, `NMF`
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+Visualization: `ComplexHeatmap`, `circlize`, `ggplot2`, `ggpubr`, `ggrepel`, `GenVisR`
 
-## License
-For open source projects, say how it is licensed.
+Genomics: `GenomicRanges`, `IRanges`, `GenomeInfoDb`, `BSgenome.Hsapiens.UCSC.hg19`, `plyranges`, `maftools`
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Survival: `survivalAnalysis`, `glmnet`, `timeROC`
+
+Clonal: `Canopy`, `ape`, `TreeTools`
+
+## Author
+
+Haifeng Zhu, MD Anderson Cancer Center (`hzhu2@mdanderson.org`)
