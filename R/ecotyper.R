@@ -319,8 +319,9 @@ run_ecotyper_recovery_inline <- function(mRNA_assay,
     levels = c(levels(ecotypes_def$Ecotype), "Unassigned"))
 
   list(
-    Ecotypes    = list(Abundance = as.data.frame(t(H_eco)), Assignment = assignment),
-    Cell_States = cell_state_results)
+    Ecotypes     = list(Abundance = as.data.frame(t(H_eco)), Assignment = assignment),
+    Cell_States  = cell_state_results,
+    ecotypes_def = ecotypes_def)
 }
 
 #' Prepare EcoTyper features for endpoint analysis
@@ -334,7 +335,9 @@ run_ecotyper_recovery_inline <- function(mRNA_assay,
 #' @param timepoint_col character; column in sample_metadata with timepoint labels
 #' @param baseline_label character; value in timepoint_col for baseline samples
 #' @param tp2_label character; value in timepoint_col for TP2 samples
-#' @param biol_level character; "ecotype", "cell_state", or "both"
+#' @param biol_level character; features to include: "ecotype" (ECO_* columns),
+#'   "cell_state" (CS_* columns), "ce_cellstate" (ECOCS_* CE-level cell-state mean
+#'   sums, requires ecotypes_def in ecotyper_data), or "both" (all three).
 #' @return list:
 #'   $baseline — data.frame (samples × features) for baseline samples
 #'   $delta    — data.frame (patients × delta features); NULL if no paired samples
@@ -352,7 +355,8 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
                                                                "timepoint 2", "visit2",
                                                                "on.treatment", "on treatment",
                                                                "ontreatment"),
-                                       biol_level         = c("ecotype", "cell_state", "both")) {
+                                       biol_level         = c("ecotype", "cell_state",
+                                                               "ce_cellstate", "both")) {
   biol_level <- match.arg(biol_level)
 
   # Validate patient_id_col — skip delta gracefully if absent
@@ -389,6 +393,30 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
     for (ct in names(ecotyper_data$Cell_States))
       feature_dfs[[ct]] <- .tbl_to_feature_df(ecotyper_data$Cell_States[[ct]]$Abundance,
                                                paste0("CS_", ct))
+  if (biol_level %in% c("ce_cellstate", "both") && !is.null(ecotyper_data$ecotypes_def)) {
+    eco_def    <- ecotyper_data$ecotypes_def
+    eco_levels <- levels(eco_def$Ecotype)
+    cs_mats    <- lapply(names(ecotyper_data$Cell_States), function(ct)
+      as.data.frame(t(ecotyper_data$Cell_States[[ct]]$Abundance)))
+    names(cs_mats) <- names(ecotyper_data$Cell_States)
+    ecocs_df <- do.call(cbind, lapply(eco_levels, function(eco) {
+      members <- eco_def[eco_def$Ecotype == eco, ]  # CellType, State rows for this eco
+      cols <- do.call(rbind, lapply(seq_len(nrow(members)), function(i) {
+        ct  <- members$CellType[i]
+        st  <- members$State[i]
+        mat <- cs_mats[[ct]]
+        if (is.null(mat) || !st %in% names(mat)) return(NULL)
+        mat[, st, drop = FALSE]
+      }))
+      if (is.null(cols) || nrow(cols) == 0)
+        return(setNames(data.frame(rep(NA_real_, nrow(cs_mats[[1]]))), eco))
+      setNames(data.frame(rowMeans(cols, na.rm = TRUE)), eco)
+    }))
+    names(ecocs_df) <- paste0("ECOCS_", eco_levels)
+    ecocs_df[[sample_id_col]] <- rownames(ecocs_df)
+    rownames(ecocs_df) <- NULL
+    feature_dfs[["ce_cellstate"]] <- ecocs_df
+  }
 
   # Merge all feature tables by sample_id_col
   feat_df <- Reduce(function(a, b) merge(a, b, by = sample_id_col, all = TRUE), feature_dfs)
