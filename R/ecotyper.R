@@ -341,7 +341,7 @@ run_ecotyper_recovery_inline <- function(mRNA_assay,
 #'   $feature_ids — character vector of feature column names
 prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
                                        sample_id_col      = "Sample_ID",
-                                       patient_id_col     = NULL,
+                                       patient_id_col     = "Patient_ID",
                                        timepoint_col      = "Timepoint",
                                        baseline_label     = "Baseline",
                                        tp2_label          = "TP2",
@@ -355,13 +355,8 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
                                        biol_level         = c("ecotype", "cell_state", "both")) {
   biol_level <- match.arg(biol_level)
 
-  # Auto-detect patient ID column if not supplied — tries common naming variants
-  if (is.null(patient_id_col)) {
-    candidates <- c("Patient_ID", "PatientID", "patientID", "patient_id",
-                    "patient.id", "PatID", "pat_id", "PtID", "pt_id", "ptid")
-    hit <- candidates[candidates %in% names(sample_metadata)]
-    patient_id_col <- if (length(hit)) hit[1L] else NULL
-  } else if (!patient_id_col %in% names(sample_metadata)) {
+  # Validate patient_id_col — skip delta gracefully if absent
+  if (!patient_id_col %in% names(sample_metadata)) {
     warning("patient_id_col '", patient_id_col,
             "' not found in sample_metadata — delta will be skipped.")
     patient_id_col <- NULL
