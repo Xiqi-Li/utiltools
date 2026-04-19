@@ -9,12 +9,13 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 LazyData: true
 RoxygenNote: 7.3.1
-Imports: 
+Imports:
     ADAPTS,
     apcluster,
     ape,
     assertthat,
     BiocGenerics,
+    broom,
     BSgenome.Hsapiens.UCSC.hg19,
     BSgenome.Hsapiens.UCSC.hg38,
     Canopy,
@@ -78,6 +79,7 @@ Imports:
     preprocessCore,
     pryr,
     purrr,
+    rstatix,
     Rtsne,
     S4Vectors,
     scales,
