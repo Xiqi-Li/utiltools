@@ -396,25 +396,25 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
   if (biol_level %in% c("ce_cellstate", "both") && !is.null(ecotyper_data$ecotypes_def)) {
     eco_def    <- ecotyper_data$ecotypes_def
     eco_levels <- levels(eco_def$Ecotype)
-    cs_mats    <- lapply(names(ecotyper_data$Cell_States), function(ct)
-      as.data.frame(t(ecotyper_data$Cell_States[[ct]]$Abundance)))
-    names(cs_mats) <- names(ecotyper_data$Cell_States)
-    ecocs_df <- do.call(cbind, lapply(eco_levels, function(eco) {
-      members <- eco_def[eco_def$Ecotype == eco, ]  # CellType, State rows for this eco
-      cols <- do.call(rbind, lapply(seq_len(nrow(members)), function(i) {
-        ct  <- members$CellType[i]
-        st  <- members$State[i]
-        mat <- cs_mats[[ct]]
-        if (is.null(mat) || !st %in% names(mat)) return(NULL)
-        mat[, st, drop = FALSE]
-      }))
-      if (is.null(cols) || nrow(cols) == 0)
-        return(setNames(data.frame(rep(NA_real_, nrow(cs_mats[[1]]))), eco))
-      setNames(data.frame(rowMeans(cols, na.rm = TRUE)), eco)
+    # Abundance data.frames are samples × states — access state columns directly
+    first_abund <- ecotyper_data$Cell_States[[1]]$Abundance
+    n_samples   <- nrow(first_abund)
+    ecocs_mat <- do.call(cbind, lapply(eco_levels, function(eco) {
+      members <- eco_def[eco_def$Ecotype == eco, ]
+      vecs <- lapply(seq_len(nrow(members)), function(i) {
+        ct    <- members$CellType[i]
+        st    <- members$State[i]
+        abund <- ecotyper_data$Cell_States[[ct]]$Abundance
+        if (is.null(abund) || !st %in% names(abund)) return(NULL)
+        abund[[st]]
+      })
+      vecs <- Filter(Negate(is.null), vecs)
+      if (length(vecs) == 0) return(rep(NA_real_, n_samples))
+      rowMeans(do.call(cbind, vecs), na.rm = TRUE)
     }))
+    ecocs_df <- as.data.frame(ecocs_mat)
     names(ecocs_df) <- paste0("ECOCS_", eco_levels)
-    ecocs_df[[sample_id_col]] <- rownames(ecocs_df)
-    rownames(ecocs_df) <- NULL
+    ecocs_df[[sample_id_col]] <- rownames(first_abund)
     feature_dfs[["ce_cellstate"]] <- ecocs_df
   }
 
