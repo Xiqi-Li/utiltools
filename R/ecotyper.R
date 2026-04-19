@@ -377,13 +377,14 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
                                drop = FALSE]
   merged <- merge(feat_df, meta_sub, by = sample_id_col)
 
-  baseline_df <- merged[merged[[timepoint_col]] == baseline_label, ]
+  tp_lower  <- tolower(merged[[timepoint_col]])
+  baseline_df <- merged[tp_lower == tolower(baseline_label), ]
   baseline_df <- baseline_df[, c(sample_id_col, feature_ids), drop = FALSE]
 
   # Delta: TP2 - baseline per patient (requires Patient_ID)
   delta_df <- NULL
-  if ("Patient_ID" %in% names(merged) && tp2_label %in% merged[[timepoint_col]]) {
-    tp2_df   <- merged[merged[[timepoint_col]] == tp2_label, ]
+  if ("Patient_ID" %in% names(merged) && tolower(tp2_label) %in% tp_lower) {
+    tp2_df   <- merged[tp_lower == tolower(tp2_label), ]
     base_pts <- baseline_df
     base_pts$Patient_ID <- merged$Patient_ID[match(base_pts[[sample_id_col]], merged[[sample_id_col]])]
     tp2_pts  <- tp2_df[, c("Patient_ID", feature_ids), drop = FALSE]
