@@ -340,12 +340,31 @@ run_ecotyper_recovery_inline <- function(mRNA_assay,
 #'   $delta    — data.frame (patients × delta features); NULL if no paired samples
 #'   $feature_ids — character vector of feature column names
 prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
-                                       sample_id_col   = "Sample_ID",
-                                       timepoint_col   = "Timepoint",
-                                       baseline_label  = "Baseline",
-                                       tp2_label       = "TP2",
-                                       biol_level      = c("ecotype", "cell_state", "both")) {
+                                       sample_id_col      = "Sample_ID",
+                                       timepoint_col      = "Timepoint",
+                                       baseline_label     = "Baseline",
+                                       tp2_label          = "TP2",
+                                       baseline_aliases   = c("tp1", "t1", "timepoint1",
+                                                               "timepoint 1", "visit1",
+                                                               "baseline"),
+                                       tp2_aliases        = c("tp2", "t2", "timepoint2",
+                                                               "timepoint 2", "visit2",
+                                                               "on.treatment", "on treatment",
+                                                               "ontreatment"),
+                                       biol_level         = c("ecotype", "cell_state", "both")) {
   biol_level <- match.arg(biol_level)
+
+  # Normalise timepoint values to canonical "baseline" / "tp2" labels so that
+  # "TP1", "tp1", "Baseline", "baseline", "T1" etc. all resolve identically,
+  # and similarly for the on-treatment timepoint.
+  .norm_tp <- function(x) {
+    lx <- tolower(trimws(x))
+    bl_set <- unique(tolower(trimws(c(baseline_label, baseline_aliases))))
+    tp_set <- unique(tolower(trimws(c(tp2_label,      tp2_aliases))))
+    dplyr_free <- ifelse(lx %in% bl_set, "__baseline__",
+                  ifelse(lx %in% tp_set, "__tp2__", lx))
+    dplyr_free
+  }
 
   .tbl_to_feature_df <- function(tbl, prefix) {
     if (is.null(tbl)) return(NULL)
@@ -375,16 +394,16 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
   meta_sub <- sample_metadata[, c(sample_id_col, timepoint_col,
                                    "Patient_ID"[c("Patient_ID") %in% names(sample_metadata)]),
                                drop = FALSE]
-  merged <- merge(feat_df, meta_sub, by = sample_id_col)
+  merged      <- merge(feat_df, meta_sub, by = sample_id_col)
+  tp_norm     <- .norm_tp(merged[[timepoint_col]])
 
-  tp_lower  <- tolower(merged[[timepoint_col]])
-  baseline_df <- merged[tp_lower == tolower(baseline_label), ]
+  baseline_df <- merged[tp_norm == "__baseline__", ]
   baseline_df <- baseline_df[, c(sample_id_col, feature_ids), drop = FALSE]
 
   # Delta: TP2 - baseline per patient (requires Patient_ID)
   delta_df <- NULL
-  if ("Patient_ID" %in% names(merged) && tolower(tp2_label) %in% tp_lower) {
-    tp2_df   <- merged[tp_lower == tolower(tp2_label), ]
+  if ("Patient_ID" %in% names(merged) && "__tp2__" %in% tp_norm) {
+    tp2_df   <- merged[tp_norm == "__tp2__", ]
     base_pts <- baseline_df
     base_pts$Patient_ID <- merged$Patient_ID[match(base_pts[[sample_id_col]], merged[[sample_id_col]])]
     tp2_pts  <- tp2_df[, c("Patient_ID", feature_ids), drop = FALSE]
