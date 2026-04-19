@@ -341,6 +341,7 @@ run_ecotyper_recovery_inline <- function(mRNA_assay,
 #'   $feature_ids — character vector of feature column names
 prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
                                        sample_id_col      = "Sample_ID",
+                                       patient_id_col     = NULL,
                                        timepoint_col      = "Timepoint",
                                        baseline_label     = "Baseline",
                                        tp2_label          = "TP2",
@@ -354,16 +355,26 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
                                        biol_level         = c("ecotype", "cell_state", "both")) {
   biol_level <- match.arg(biol_level)
 
-  # Normalise timepoint values to canonical "baseline" / "tp2" labels so that
-  # "TP1", "tp1", "Baseline", "baseline", "T1" etc. all resolve identically,
-  # and similarly for the on-treatment timepoint.
+  # Auto-detect patient ID column if not supplied — tries common naming variants
+  if (is.null(patient_id_col)) {
+    candidates <- c("Patient_ID", "PatientID", "patientID", "patient_id",
+                    "patient.id", "PatID", "pat_id", "PtID", "pt_id", "ptid")
+    hit <- candidates[candidates %in% names(sample_metadata)]
+    patient_id_col <- if (length(hit)) hit[1L] else NULL
+  } else if (!patient_id_col %in% names(sample_metadata)) {
+    warning("patient_id_col '", patient_id_col,
+            "' not found in sample_metadata — delta will be skipped.")
+    patient_id_col <- NULL
+  }
+
+  # Normalise timepoint values to canonical sentinels so that
+  # "TP1", "tp1", "Baseline", "baseline", "T1" etc. all resolve identically.
   .norm_tp <- function(x) {
-    lx <- tolower(trimws(x))
+    lx     <- tolower(trimws(x))
     bl_set <- unique(tolower(trimws(c(baseline_label, baseline_aliases))))
     tp_set <- unique(tolower(trimws(c(tp2_label,      tp2_aliases))))
-    dplyr_free <- ifelse(lx %in% bl_set, "__baseline__",
-                  ifelse(lx %in% tp_set, "__tp2__", lx))
-    dplyr_free
+    ifelse(lx %in% bl_set, "__baseline__",
+    ifelse(lx %in% tp_set, "__tp2__", lx))
   }
 
   .tbl_to_feature_df <- function(tbl, prefix) {
@@ -390,30 +401,31 @@ prepare_ecotyper_features <- function(ecotyper_data, sample_metadata,
 
   feature_ids <- setdiff(names(feat_df), sample_id_col)
 
-  # Join with metadata
-  meta_sub <- sample_metadata[, c(sample_id_col, timepoint_col,
-                                   "Patient_ID"[c("Patient_ID") %in% names(sample_metadata)]),
-                               drop = FALSE]
-  merged      <- merge(feat_df, meta_sub, by = sample_id_col)
-  tp_norm     <- .norm_tp(merged[[timepoint_col]])
+  # Join with metadata — include patient_id_col when available
+  meta_cols <- c(sample_id_col, timepoint_col,
+                 if (!is.null(patient_id_col)) patient_id_col)
+  meta_sub  <- sample_metadata[, meta_cols, drop = FALSE]
+  merged    <- merge(feat_df, meta_sub, by = sample_id_col)
+  tp_norm   <- .norm_tp(merged[[timepoint_col]])
 
   baseline_df <- merged[tp_norm == "__baseline__", ]
   baseline_df <- baseline_df[, c(sample_id_col, feature_ids), drop = FALSE]
 
-  # Delta: TP2 - baseline per patient (requires Patient_ID)
+  # Delta: TP2 − baseline per patient (requires a resolved patient_id_col)
   delta_df <- NULL
-  if ("Patient_ID" %in% names(merged) && "__tp2__" %in% tp_norm) {
+  if (!is.null(patient_id_col) && "__tp2__" %in% tp_norm) {
     tp2_df   <- merged[tp_norm == "__tp2__", ]
     base_pts <- baseline_df
-    base_pts$Patient_ID <- merged$Patient_ID[match(base_pts[[sample_id_col]], merged[[sample_id_col]])]
-    tp2_pts  <- tp2_df[, c("Patient_ID", feature_ids), drop = FALSE]
-    shared   <- intersect(base_pts$Patient_ID, tp2_pts$Patient_ID)
+    base_pts[[patient_id_col]] <- merged[[patient_id_col]][
+      match(base_pts[[sample_id_col]], merged[[sample_id_col]])]
+    tp2_pts  <- tp2_df[, c(patient_id_col, feature_ids), drop = FALSE]
+    shared   <- intersect(base_pts[[patient_id_col]], tp2_pts[[patient_id_col]])
     if (length(shared) > 0) {
-      base_m <- base_pts[base_pts$Patient_ID %in% shared, ]
-      tp2_m  <- tp2_pts[tp2_pts$Patient_ID  %in% shared, ]
-      base_m <- base_m[order(base_m$Patient_ID), ]
-      tp2_m  <- tp2_m[order(tp2_m$Patient_ID), ]
-      delta_df <- base_m[, c("Patient_ID", sample_id_col), drop = FALSE]
+      base_m <- base_pts[base_pts[[patient_id_col]] %in% shared, ]
+      tp2_m  <- tp2_pts[tp2_pts[[patient_id_col]]  %in% shared, ]
+      base_m <- base_m[order(base_m[[patient_id_col]]), ]
+      tp2_m  <- tp2_m[order(tp2_m[[patient_id_col]]), ]
+      delta_df <- base_m[, c(patient_id_col, sample_id_col), drop = FALSE]
       for (feat in feature_ids)
         delta_df[[feat]] <- tp2_m[[feat]] - base_m[[feat]]
     }
