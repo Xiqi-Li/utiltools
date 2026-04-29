@@ -42,8 +42,8 @@ Imports:
     GenomeInfoDb,
     GenomicAlignments,
     GenomicRanges,
-    GenVisR,
     gg3D,
+    ggnewscale,
     ggplot2,
     ggplotify,
     ggpubr,
@@ -56,7 +56,6 @@ Imports:
     GSVA,
     igraph,
     ImmuCellAI,
-    immunedeconv,
     IRanges,
     kernlab,
     kohonen,
@@ -92,17 +91,21 @@ Imports:
     SummarizedExperiment,
     survival,
     survivalAnalysis,
-    TCGAbiolinks,
     testit,
     tidyr,
     topGO,
     TreeTools,
-    TxDb.Hsapiens.UCSC.hg19.knownGene,
-    TxDb.Hsapiens.UCSC.hg38.knownGene,
     umap,
     useful,
     utils,
     xCell,
     zoo
-Depends: 
+Suggests:
+    GenVisR,
+    scarHRD,
+    immunedeconv,
+    TCGAbiolinks,
+    TxDb.Hsapiens.UCSC.hg19.knownGene,
+    TxDb.Hsapiens.UCSC.hg38.knownGene
+Depends:
     R (>= 2.10)

@@ -899,3 +899,104 @@ svmsurvivalSignatures<-function(time,status,covariates,survival_cat,uni_ret="pva
 }
 
 
+
+#' title_case_smart
+#'
+#' Convert a character vector to title case with smart rules:
+#' \itemize{
+#'   \item Underscores, dots, and whitespace runs (controlled by \code{sep_pattern})
+#'     are treated as word boundaries and replaced with spaces before casing.
+#'   \item Small/function words ("and", "of", "the", etc.) are kept lowercase
+#'     unless they are the first or last word.
+#'   \item Hyphenated tokens are title-cased part by part
+#'     (e.g. "soft-tissue" -> "Soft-Tissue").
+#'   \item Tokens containing two or more consecutive uppercase letters in the
+#'     \emph{input} are treated as acronyms and returned unchanged
+#'     (e.g. "TNF", "irRECIST", "CAR-T").
+#'   \item A leading numeric prefix followed by a separator is stripped
+#'     (e.g. "1_cohort_name" -> "Cohort Name").
+#'   \item NA and blank strings pass through unchanged.
+#' }
+#'
+#' @param x character vector.
+#' @param sep_pattern character. Regex treated as a word-boundary separator.
+#'   Default \code{"[_. ]+"} handles underscores, dots, and whitespace runs.
+#' @param small_words character vector of function words kept lowercase mid-string.
+#'
+#' @return character vector the same length as \code{x}.
+#' @export
+title_case_smart <- function(
+    x,
+    sep_pattern = "[_. ]+",
+    small_words = c(
+      "a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of",
+      "on", "or", "per", "so", "the", "to", "via", "with"
+    )
+) {
+  x[is.na(x)] <- NA_character_
+  vapply(x, function(s) {
+    if (is.na(s) || !nzchar(trimws(s))) return(s)
+
+    # Strip leading numeric prefix ("1_" / "01 " etc.)
+    s <- sub("^[0-9]+[_. -]+", "", s)
+
+    # Collapse separator runs to single space
+    s <- gsub(sep_pattern, " ", s)
+    s <- trimws(s)
+
+    tokens <- strsplit(s, " ", fixed = TRUE)[[1L]]
+    tokens <- tokens[nzchar(tokens)]
+    if (length(tokens) == 0L) return(s)
+
+    orig <- tokens  # preserved for acronym detection
+
+    # Base title-case
+    tc <- tools::toTitleCase(tolower(tokens))
+
+    # Title-case each side of a hyphen independently
+    tc <- vapply(seq_along(tc), function(i) {
+      tok <- tc[i]
+      if (grepl("-", tok, fixed = TRUE)) {
+        parts <- strsplit(tok, "-", fixed = TRUE)[[1L]]
+        paste(tools::toTitleCase(tolower(parts)), collapse = "-")
+      } else {
+        tok
+      }
+    }, character(1L))
+
+    # Small-words rule: lowercase when neither first nor last
+    n <- length(tc)
+    for (i in seq_len(n)) {
+      if (tolower(tc[i]) %in% small_words && i != 1L && i != n)
+        tc[i] <- tolower(tc[i])
+    }
+
+    # Acronym preservation: if the original token had 2+ consecutive uppercase
+    # letters, restore it verbatim (TNF, irRECIST, CAR-T, etc.)
+    for (i in seq_len(n)) {
+      if (grepl("[A-Z]{2,}", orig[i]))
+        tc[i] <- orig[i]
+    }
+
+    paste(tc, collapse = " ")
+  }, character(1L))
+}
+
+#' col_label
+#'
+#' Convert a programmatic column name to a human-readable display label.
+#' Replaces underscores and dots with spaces then applies \code{title_case_smart}.
+#' Useful for deriving axis titles or legend names from column name arguments.
+#'
+#' @examples
+#' col_label("best_response_by_irRECIST")  # "Best Response by irRECIST"
+#' col_label("tumor_category")             # "Tumor Category"
+#' col_label("OS_days")                    # "OS Days"
+#'
+#' @param x character vector of column names.
+#' @param ... additional arguments forwarded to \code{title_case_smart}.
+#' @return character vector of display labels.
+#' @export
+col_label <- function(x, ...) {
+  title_case_smart(gsub("[_.]+", " ", as.character(x)), ...)
+}
