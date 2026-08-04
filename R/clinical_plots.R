@@ -76,8 +76,8 @@ plot_swimmer <- function(
   for (col in c(cohort_col, pfs_weeks_col, treatment_weeks_col,
                 vital_status_col, best_response_col, progressed_col,
                 clinical_benefit_col)) {
-    if (!is.null(col))
-      stopifnot(paste(col, "not found in df") = col %in% names(df))
+    if (!is.null(col) && !col %in% names(df))
+      stop(paste(col, "not found in df"))
   }
 
   # ── 1. Coerce types ──────────────────────────────────────────────────────────

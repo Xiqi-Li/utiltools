@@ -123,10 +123,15 @@ load_ecotyper_outputs <- function(base_dir,
 #'   (E1–E3).  The fractions subdirectory is looked up from a built-in table
 #'   (SoftTissueSarcoma uses \code{"Custom"}; others use
 #'   \code{<cancer_type>_Fractions}).
-#' @param measurement character; scale of assay_data: "TPM", "FPKM", or "log2"
-#' @param log2_back_transform logical; if TRUE, back-transforms log2 values via
-#'   2^x - 1 before scoring (use when your data is log2 but EcoTyper expects
-#'   linear scale)
+#' @param measurement character; scale of \code{assay_data}.
+#'   \code{"TPM"} or \code{"FPKM"}: linear-scale data — the per-cell-type
+#'   auto-detect applies \code{log2(x+1)} if \code{max > 50} AND all values are
+#'   non-negative, matching original EcoTyper behaviour.  Suitable for raw counts.
+#'   A warning is issued if the matrix contains negative values, since batch
+#'   correction on linear scale can produce negatives — use \code{"log2"} then.
+#'   \code{"log2"}: already log2-transformed — auto-detect is skipped and values
+#'   are z-scored directly.  Use \code{"log2"} for output from
+#'   \code{updateProcessedmRNA()}.
 #' @param n_iter integer; multiplicative NMF update iterations (default 2000,
 #'   matching EcoTyper's brunet default)
 #' @param seed integer or NULL; RNG seed for H initialisation.  NULL (default)
@@ -140,15 +145,28 @@ load_ecotyper_outputs <- function(base_dir,
 #'   }
 run_ecotyper_recovery_inline <- function(mRNA_assay,
                                           ecotyper_dir,
-                                          cancer_type         = "Carcinoma",
-                                          measurement         = c("TPM", "FPKM", "log2"),
-                                          log2_back_transform = FALSE,
-                                          n_iter              = 2000L,
-                                          seed                = NULL) {
-  measurement <- match.arg(measurement)
+                                          cancer_type = "Carcinoma",
+                                          measurement = c("TPM", "FPKM", "log2"),
+                                          n_iter      = 2000L,
+                                          seed        = NULL) {
+  measurement    <- match.arg(measurement)
+  # "log2": already on log2 scale — skip per-cell-type auto-detect; z-score directly.
+  # "TPM"/"FPKM": original auto-detect fires (all(data>=0) && max>50 → log2(x+1)).
+  skip_auto_log2 <- (measurement == "log2")
 
   expr <- as.matrix(mRNA_assay@assay_data)
-  if (log2_back_transform) expr <- 2^expr - 1
+
+  # Guard: if the user declares linear scale but the matrix contains negatives,
+  # the auto-detect condition `all(data >= 0)` will silently fail and z-score
+  # linear values directly — almost certainly wrong.  Warn so the user can fix it.
+  if (!skip_auto_log2 && any(expr < 0, na.rm = TRUE)) {
+    warning("measurement='", measurement, "' but the expression matrix contains ",
+            "negative values.  The auto-detect (all(data >= 0) && max > 50) will ",
+            "skip log2 transformation and z-score linear-scale values directly, ",
+            "which is likely incorrect.\n",
+            "  If this is batch-corrected data (e.g. from updateProcessedmRNA()), ",
+            "set measurement = 'log2' instead.")
+  }
 
   # Known fractions subdirectory per reference (SoftTissueSarcoma uses "Custom")
   .known_fractions <- c(
@@ -249,7 +267,8 @@ run_ecotyper_recovery_inline <- function(mRNA_assay,
     rownames(data_ct) <- init_gene_info$Gene
     data_ct[is.na(data_ct)] <- 0
 
-    if (all(data_ct >= 0, na.rm = TRUE) && max(data_ct, na.rm = TRUE) > 50)
+    if (!skip_auto_log2 &&
+        all(data_ct >= 0, na.rm = TRUE) && max(data_ct, na.rm = TRUE) > 50)
       data_ct <- log2(data_ct + 1)
 
     tmp_cp  <- colnames(data_ct)

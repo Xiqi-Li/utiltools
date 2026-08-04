@@ -97,10 +97,10 @@ get_combined_tcga_mutation_table<-function(tcga_tumor_abbreviation="",tcga_studi
 
 
 filter_mutects<-function(mutects, traced_columns=c("Sample_ID","gene","type","chr","start","end"),
-                         low_purity_filter=T,low_purity_samples,
+                         low_purity_filter=T,low_purity_samples=character(0),
                          treat_noisy_samples=F,noisy_samples=c(),
                          exonutronly_filter=T,keep=c("exonic","exonic;splicing","splicing","UTR3","UTR5","UTR5;UTR3"),
-                         off_target_filter=T,intervals=intervals,
+                         off_target_filter=T,intervals=NULL,
                          germline_filter=T,cutoff_n_vaf=0.01,
                          treat_known_cancer_gene_specially=T,known_cancer_genes=c("TP53","GNA11","GNAQ"),special_mutect_genes=c(),
                          mapping_quality_filter=T,cutoff_mq=30,
@@ -155,7 +155,7 @@ filter_mutects<-function(mutects, traced_columns=c("Sample_ID","gene","type","ch
   }
 
   #offtarget filter
-  if(off_target_filter){
+  if(off_target_filter && !is.null(intervals)){
 
     mutects_gr<-df2granges(mutects,genome = "hg19",seqlevelsStyle = "NCBI",simplified = T,xy=T,seqnames_col = traced_columns[4],start_col = traced_columns[5],end_col =traced_columns[6],meta_cols = colnames(mutects))
     GenomeInfoDb::seqlevels(intervals)<-GenomeInfoDb::seqlevels(mutects_gr)
@@ -274,7 +274,7 @@ filter_mutects<-function(mutects, traced_columns=c("Sample_ID","gene","type","ch
   }
 
   #browser()
-  if(consistent_mutect_statistic_filter){
+  if(consistent_mutect_statistic_filter && is.data.frame(mutect_for_consistent_statistic)){
     n_sample_subject<-length(unique(mutects[["Sample_ID"]]))
     mutects_subject<-mutects %>% dplyr::group_by(gene) %>% dplyr::summarise(n_mutect_subject=dplyr::n())
     mutects_subject[["n_sample_subject"]]<-n_sample_subject
@@ -318,7 +318,7 @@ filter_mutects<-function(mutects, traced_columns=c("Sample_ID","gene","type","ch
         next
       } else{
         mutects_temp=mutects_traced[[traced_name]]
-        rownames(mutects_temp)<-do.call(paste,mutects_temp)
+        rownames(mutects_temp)<-make.unique(do.call(paste,mutects_temp))
         mutects_temp<-mutects_temp[c(intersect(mutect_order,rownames(mutects_temp)),setdiff(rownames(mutects_temp),mutect_order)),]
         mutect_order=rownames(mutects_temp)
         rownames(mutects_temp)<-NULL
@@ -413,12 +413,12 @@ filter_mutects<-function(mutects, traced_columns=c("Sample_ID","gene","type","ch
 
 
 filter_pindels<-function(pindels,traced_columns=c("Sample_ID","gene","type","chr","start","end"),
-                         low_purity_filter=T,low_purity_samples,
+                         low_purity_filter=T,low_purity_samples=character(0),
                          treat_noisy_samples=F,noisy_samples=c(),
                          exonutronly_filter=T,keep=c("exonic","exonic;splicing","splicing","UTR3","UTR5","UTR5;UTR3"),
                          remove_td_filter=T,
                          td_coverage_filter=T,cutoff_td_coverage=1.5,
-                         off_target_filter=T,intervals=intervals,
+                         off_target_filter=T,intervals=NULL,
                          germline_filter=T,cutoff_n_vaf=0.01,
                          treat_known_cancer_gene_specially=T,known_cancer_genes=c("TP53","GNA11","GNAQ"),special_pindel_genes=c("BAP1","PRKDC"),
                          mapping_quality_filter=T,cutoff_mq=25,
@@ -498,7 +498,7 @@ filter_pindels<-function(pindels,traced_columns=c("Sample_ID","gene","type","chr
   }
 
   #offtarget filter
-  if(off_target_filter){
+  if(off_target_filter && !is.null(intervals)){
     pindels_gr<-df2granges(pindels,genome = "hg19",seqlevelsStyle = "NCBI",simplified = T,xy=T,seqnames_col = traced_columns[4],start_col = traced_columns[5],end_col = traced_columns[6],meta_cols = colnames(pindels))
     GenomeInfoDb::seqlevels(intervals)<-GenomeInfoDb::seqlevels(pindels_gr)
     GenomeInfoDb::seqinfo(intervals)<-GenomeInfoDb::seqinfo(pindels_gr)
@@ -673,7 +673,7 @@ filter_pindels<-function(pindels,traced_columns=c("Sample_ID","gene","type","chr
     traced_names<-c(traced_names,"filter_repeat_pindel")
   }
 
-  if(consistent_pindel_statistic_filter){
+  if(consistent_pindel_statistic_filter && is.data.frame(pindel_for_consistent_statistic)){
     n_sample_subject<-length(unique(pindels[["Sample_ID"]]))
     pindels_subject<-pindels %>% dplyr::group_by(gene) %>% dplyr::summarise(n_pindel_subject=dplyr::n())
     pindels_subject[["n_sample_subject"]]<-n_sample_subject
@@ -720,7 +720,7 @@ filter_pindels<-function(pindels,traced_columns=c("Sample_ID","gene","type","chr
         next
       } else{
         pindels_temp=pindels_traced[[traced_name]]
-        rownames(pindels_temp)<-do.call(paste,pindels_temp)
+        rownames(pindels_temp)<-make.unique(do.call(paste,pindels_temp))
         pindels_temp<-pindels_temp[c(intersect(pindel_order,rownames(pindels_temp)),setdiff(rownames(pindels_temp),pindel_order)),]
         pindel_order=rownames(pindels_temp)
         rownames(pindels_temp)<-NULL
